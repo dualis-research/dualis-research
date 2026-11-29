@@ -3,7 +3,6 @@ import { KTable, KTableBody, KTableCell, KTableHead, KTableHeader, KTableRow } f
 import { TableSearch } from "@/console/table-search";
 import { Card, PageHeader } from "@/console/ui";
 import { ChartSample } from "@/design/chart-sample";
-import { MCP_URL } from "@/connector/oauth";
 import { DESIGN_ON_GITHUB, type DesignSystem, getDesignSystem } from "@/design/queries";
 
 export const metadata = { title: "Design system" };
@@ -151,11 +150,10 @@ export default async function DesignPage() {
         </div>
       </Card>
 
-      <Card title="Claude Desktop">
+      <Card title="Change it">
         <div className="flex max-w-prose flex-col gap-4 p-4 text-base text-kumo-default">
-          <p>Claude changes this design system and the website&apos;s words for you, and publishes each change you approve.</p>
           <p>
-            Settings, Connectors, Add custom connector: name Dualis Research, URL <code className="text-sm">{MCP_URL}</code>, then Connect and Allow. Nothing else: the connector brings the chart and wording skills with it.
+            Ask Claude Code, in the Code tab of Claude Desktop, on the dualis-research/dualis-research repository: it changes the design system, the website or the console and opens a pull request. Once merged, the site redeploys by itself.
           </p>
         </div>
       </Card>
