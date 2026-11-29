@@ -14,7 +14,7 @@ Command line (first column = x axis, one series per other column):
     Options: --theme dark|light, --right "<column>" (second axis, drawn as a line), --format "{:,.0f}", --percent
 
 Tokens, in this order: DUALIS_TOKENS (a path), design/tokens.json of the Dualis repo when run inside it, the live file
-on GitHub main, then the copy shipped inside the skill zip (it prints which one it used).
+on GitHub main (it prints which one it used).
 """
 from __future__ import annotations
 
@@ -65,11 +65,8 @@ def load_tokens(verbose: bool = True) -> dict:
         try:
             with urllib.request.urlopen(LIVE_URL, timeout=8) as r:
                 _tokens, _source = json.loads(r.read().decode()), LIVE_URL
-        except Exception as e:  # sandbox without network: the copy shipped in the zip, said out loud
-            bundled = HERE / "tokens.json"
-            if not bundled.is_file():
-                raise RuntimeError(f"No design tokens: GitHub unreachable ({e}) and no tokens.json beside the skill") from e
-            _tokens, _source = json.loads(bundled.read_text()), f"{bundled} (copy shipped with the skill: GitHub unreachable)"
+        except Exception as e:
+            raise RuntimeError(f"No design tokens: GitHub unreachable ({e}) and no repo tokens.json") from e
     if verbose:
         print(f"Dualis design system v{_tokens['version']} from {_source}", file=sys.stderr)
     return _tokens

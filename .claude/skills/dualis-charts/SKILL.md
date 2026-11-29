@@ -38,20 +38,14 @@ the claim; green and red only for long / short data; a chart with more than two 
 
 A whole report: draw every chart with the same theme, one call per exhibit, number them Exhibit 1, 2, 3 in the text.
 
-## Changing the design system: publish it at once
-Every change to colours, chart style or any token is published to GitHub main the moment Thierry approves it. A change
-kept only in the chat, in a local copy or in this skill's tokens.json does not exist: the site and the next chart never see it.
-- Claude Desktop (Thierry): through the **Dualis Research** connector (tools `read_design_system`, `set_colours`,
-  `edit_files`, `change_status`). Read the current tokens, show him before -> after, and on his OK call `set_colours` (a
-  colour) or `edit_files` (any other token: chart rules, type, spacing), then `change_status` until it says live, and
-  give him the commit link. The website redeploys by itself in about 3 minutes; the next chart reads the new tokens.
-  Connector missing in this chat: tell him to turn it on (chat "+" menu > Connectors) or to add it (Install, step 1).
-- Claude Code (Kevin, in the repo): edit `design/tokens.json`, run `node design/build.mjs`, open a PR. CI fails if a
-  generated file is out of date.
+## Changing the design system: a pull request, never a local copy
+Every change to colours, chart style or any token lands on GitHub main as a pull request the moment Thierry approves it.
+A change kept only in the chat, in a local copy or in a tokens.json beside a script does not exist: the site and the next chart never see it.
+- Claude Code (Thierry in the Code tab of Claude Desktop, Kevin in Conductor), on `dualis-research/dualis-research`: edit
+  `design/tokens.json`, run `node design/build.mjs`, open a PR, merge it once CI is green. The site redeploys by itself.
+- A plain Claude Desktop chat (connector only) cannot change it: say so, and tell him to ask the same thing in the Code tab.
 
 ## Install in Claude Desktop (Thierry)
-1. Settings > Connectors > Add custom connector: name `Dualis Research`, URL `https://console.dualisresearch.com/mcp`,
-   Add, then Connect: sign in to the Dualis console and click Allow.
-2. Nothing else: the connector serves this skill and `dualis_charts.py` (tool `read_skill`), always the version on main;
-   no upload. Then in any chat: attach the data and ask "Chart this in the Dualis style".
-The zip (release `design-skill`) stays for a sandbox without the connector; it carries a copy of tokens.json.
+Settings > Connectors > Add custom connector: name `Dualis Research`, URL `https://console.dualisresearch.com/mcp`,
+Connect, sign in to the Dualis console, Allow. The connector serves this skill and `dualis_charts.py` (tool `read_skill`),
+always the version on main; no upload. Then in any chat: attach the data and ask "Chart this in the Dualis style".
