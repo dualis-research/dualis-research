@@ -100,6 +100,17 @@ export async function lastRun() {
   return run ?? null;
 }
 
+/** When the dualis-cron Worker last started a run (trigger "schedule"), however old: the top bar's missed-slot check. */
+export async function lastScheduledRunAt(): Promise<Date | null> {
+  const [run] = await getDb()
+    .select({ startedAt: runs.startedAt })
+    .from(runs)
+    .where(eq(runs.trigger, "schedule"))
+    .orderBy(desc(runs.startedAt))
+    .limit(1);
+  return run?.startedAt ?? null;
+}
+
 /** Thierry's inputs pushed by his Claude (gold.thierry_inputs), newest first. */
 export async function listInputs({ symbol, kind, limit = 300 }: { symbol?: string; kind?: InputKind; limit?: number } = {}) {
   return getDb()

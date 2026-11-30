@@ -37,6 +37,17 @@ jobs:
             for name in $missing; do echo "::error::Missing GitHub repo secret for:$name"; done
             exit 1
           fi
+      # CRON-STOPPED-1128: the token was revoked in the 2026-11-28 rotation and the Worker dispatched nothing for 3 days.
+      # Never deploy a token GitHub refuses: ask GitHub with it first (read only, starts nothing).
+      - name: GitHub accepts the dispatch token
+        working-directory: .
+        run: |
+          code=$(curl -s -o /tmp/gh-check.json -w '%{http_code}' -H "Authorization: Bearer $DISPATCH_TOKEN" -H "accept: application/vnd.github+json" -H "user-agent: dualis-cron-deploy" "https://api.github.com/repos/dualis-research/dualis-research/actions/workflows/collect.yml")
+          if [ "$code" != "200" ]; then
+            echo "::error::GitHub refuses DRAFT_DISPATCH_TOKEN ($code $(jq -r .message /tmp/gh-check.json)): make a new fine-grained token (resource owner dualis-research, repo dualis-research/dualis-research, Actions read and write, Contents read) and set the repo secret DRAFT_DISPATCH_TOKEN, then run this workflow again"
+            exit 1
+          fi
+          echo "GitHub accepts DRAFT_DISPATCH_TOKEN"
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
