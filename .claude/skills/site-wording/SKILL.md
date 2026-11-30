@@ -14,6 +14,7 @@ Thierry owns the site's wording since 2026-11-09. You change TEXT only: the word
 | Investment Process (was Company) | `app/investment-process/page.tsx` | hero title + line, statement, `PILLARS` (3 columns), `LOOK_FOR` (4 carousel cards), `SETUPS` (2 panels), the two lines beside the figures, the quote, closing band |
 | Research | `app/research/page.tsx` | page line, section titles, closing band |
 | Research, four kinds of research | `lib/model.ts` `CATEGORIES` | title and text of Deep Dives, Primers, Updates, Other (also the portal's tabs) |
+| Research, line under a report | `lib/summaries.ts` `SUMMARIES` | his line for one report, keyed by the slug of its Substack URL; without one the site shows the subtitle (140 characters or less) or Claude's short summary |
 | Research, FAQ | `components/blocks.tsx` `FAQ` | questions and answers |
 | Team | `app/team/page.tsx` | his name, role, bio paragraphs |
 | Contact | `app/contact/page.tsx` | `TOPICS`, lines, link labels |

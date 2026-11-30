@@ -48,3 +48,15 @@ describe("covers and constellations", () => {
     }
   });
 });
+
+describe("report summaries (lib/summaries.ts)", () => {
+  it("are keyed by a Substack slug and carry no dash", async () => {
+    const { SUMMARIES, slugOf } = await import("./summaries");
+    expect(slugOf("https://analysisparalysis888.substack.com/p/why-we-like-miraial/")).toBe("why-we-like-miraial");
+    for (const [slug, text] of Object.entries(SUMMARIES)) {
+      expect(slug).toMatch(/^[a-z0-9-]+$/);
+      expect(text).not.toMatch(/[—–]/);
+      expect(text.trim()).toBe(text);
+    }
+  });
+});
