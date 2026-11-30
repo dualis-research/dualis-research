@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { CtaBand } from "@/components/blocks";
 import { CardCarousel } from "@/components/card-carousel";
-import { Icon, type Card } from "@/components/cards";
+import { Icon, type Card, type CardIcon } from "@/components/cards";
 import { AsymmetryFigure, DispersionFigure } from "@/components/edge-figures";
 import { MARKETS } from "@/lib/model";
 
@@ -9,7 +9,7 @@ export const metadata: Metadata = { title: "Investment Process" };
 
 /**
  * Investment Process (« Company » until Kevin 2026-11-18, `/company` redirects) (Kevin 2026-11-06: « level up le professionalism, copie ce qui se fait de mieux chez les concurrents »):
- * Altas's photo hero and statement with three columns; what we look for as a card carousel, two setups and two figures (Thierry 2026-11-17); the « play winnable games » line.
+ * Altas's photo hero and statement with three columns; what we look for as a card carousel, Inflections then three smaller setups (Thierry 2026-11-30) and two figures; the « play winnable games » line.
  * Thierry 2026-11-06: no price vs value figure. Thierry 2026-11-09: no track record and no list of calls here (two
  * calls « makes it look like I've only got two things », the research portal holds them), and the line is unsigned
  * (« I haven't accomplished enough yet to start quoting myself »).
@@ -21,8 +21,8 @@ const PILLARS = [
 ] as const;
 
 /**
- * What we look for, in Thierry's words (file of 2026-11-17): four cards flipped through as a carousel, then two setups
- * side by side under « Primary Setups », then dispersion and asymmetry, each beside a figure with no words
+ * What we look for, in Thierry's words (file of 2026-11-17): four cards flipped through as a carousel, then Inflections full
+ * width and three smaller setups under « Primary Setups », then dispersion and asymmetry, each beside a figure with no words
  * (Kevin 2026-11-18). The site never names where he lives.
  */
 const LOOK_FOR: readonly Card[] = [
@@ -52,18 +52,31 @@ const LOOK_FOR: readonly Card[] = [
   },
 ];
 
-const SETUPS = [
+/** Inflections, the core setup, full width; under it three smaller setups (Thierry 2026-11-30, his words). */
+const CORE_SETUP = {
+  title: "Inflections",
+  icon: "inflection",
+  lead: "The core setup we look for.",
+  body: "Consensus often extrapolates a recent trend linearly, which can lead to turning points in the fundamentals getting mispriced in both directions. Businesses priced for permanent decline can re-rate sharply on structural improvement. Stocks priced on a growth story can de-rate hard once earnings power stops supporting it. At the extremes, narrative and fundamentals reinforce each other, so outcomes are more lopsided than consensus models assume.",
+} as const;
+
+const SETUPS: readonly { title: string; icon: CardIcon; body: string }[] = [
   {
-    title: "Inflections",
-    icon: "inflection",
-    body: "Consensus often extrapolates a recent trend linearly, which can lead to turning points in the fundamentals getting mispriced in both directions. Businesses priced for permanent decline can re-rate sharply on structural improvement. Stocks priced on a growth story can de-rate hard once earnings power stops supporting it. At the extremes, narrative and fundamentals reinforce each other, so outcomes are more lopsided than consensus models assume.",
+    title: "Value unlocks",
+    icon: "unlock",
+    body: "Companies with excess cash, non-core assets or a discount to the sum of their parts. A buyback, dividend, spin-off or sale can return that value to shareholders and close the gap.",
   },
   {
-    title: "Overlooked quality",
-    icon: "quality",
-    body: "Businesses with strong competitive advantages and high ROICs with durable cash flows can often trade at discounts since the market undervalues the firm’s terminal cash flows. Low beta equities under this category provide an opportunity to add leverage.",
+    title: "Low-beta quality",
+    icon: "lever",
+    body: "Steady, boring businesses can sometimes trade at a discount, especially in small caps where investors chase quicker returns. Adding moderate leverage to a durable, low-beta asset can beat the market with lower volatility.",
   },
-] as const;
+  {
+    title: "Special situations",
+    icon: "target",
+    body: "Spin-offs, restructurings, mergers and index changes. Forced sellers and complex structures can set prices on mechanics, not fundamentals.",
+  },
+];
 
 export default function InvestmentProcess() {
   return (
@@ -111,6 +124,15 @@ export default function InvestmentProcess() {
       <section className="section">
         <div className="wrap">
           <h2 className="h-bold">Primary Setups</h2>
+          <article className="setup-core">
+            <h3>
+              <Icon name={CORE_SETUP.icon} className="setup-icon" />
+              {CORE_SETUP.title}
+            </h3>
+            <p>
+              <strong>{CORE_SETUP.lead}</strong> {CORE_SETUP.body}
+            </p>
+          </article>
           <div className="setups">
             {SETUPS.map((s) => (
               <article key={s.title}>

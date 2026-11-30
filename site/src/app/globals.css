@@ -1829,18 +1829,26 @@ h2 + .lead,
   background: #fff;
 }
 
-/* Company: the two setups side by side, then dispersion and asymmetry, text left and its figure right. */
-.setups {
-  margin-top: 36px;
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 28px;
-}
+/* Investment Process: Inflections full width, three smaller setups under it (Thierry 2026-11-30), then dispersion and asymmetry, text left and its figure right. */
+.setup-core,
 .setups article {
-  padding: 40px;
   border: 1px solid var(--rule);
   background: var(--grey);
 }
+.setup-core {
+  margin-top: 36px;
+  padding: 40px;
+}
+.setups {
+  margin-top: 28px;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 28px;
+}
+.setups article {
+  padding: 28px;
+}
+.setup-core h3,
 .setups h3 {
   display: flex;
   align-items: center;
@@ -1849,6 +1857,10 @@ h2 + .lead,
   font-size: clamp(26px, 2.4vw, 34px);
   color: var(--ink);
 }
+.setups h3 {
+  gap: 12px;
+  font-size: clamp(20px, 1.7vw, 24px);
+}
 /* An icon beside each setup title (Kevin 2026-11-18), the cards' line style. */
 .setup-icon {
   flex: none;
@@ -1856,12 +1868,24 @@ h2 + .lead,
   height: 44px;
   color: var(--brand);
 }
+.setups .setup-icon {
+  width: 32px;
+  height: 32px;
+}
+.setup-core p,
 .setups p {
   margin-top: 16px;
   font-family: var(--font-sans), system-ui, sans-serif;
   font-size: 16px;
   line-height: 1.65;
   color: var(--muted);
+}
+.setups p {
+  margin-top: 12px;
+}
+.setup-core p strong {
+  font-weight: 600;
+  color: var(--ink);
 }
 .edge-panel {
   display: grid;
