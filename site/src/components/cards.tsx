@@ -6,7 +6,7 @@
  */
 
 export type Suit = "spade" | "heart" | "club" | "diamond";
-export type CardIcon = "small-caps" | "cycle" | "globe" | "themes" | "inflection" | "quality";
+export type CardIcon = "small-caps" | "cycle" | "globe" | "themes" | "inflection" | "unlock" | "lever" | "target";
 export type Card = { suit: Suit; icon: CardIcon; title: string; line: string };
 
 const SUIT_PATHS: Record<Suit, string> = {
@@ -24,7 +24,7 @@ function SuitGlyph({ suit }: { suit: Suit }) {
   );
 }
 
-/** Line icons, one per card title; also beside the Primary Setups titles (Kevin 2026-11-18). */
+/** Line icons, one per card title; also beside the Primary Setups titles (Kevin 2026-11-18; unlock, lever, target for the three smaller setups, Thierry 2026-11-30). */
 export function Icon({ name, className = "pc-icon" }: { name: CardIcon; className?: string }) {
   const common = { viewBox: "0 0 48 48", fill: "none", stroke: "currentColor", strokeWidth: 1.6, strokeLinecap: "round", strokeLinejoin: "round" } as const;
   if (name === "small-caps")
@@ -53,10 +53,27 @@ export function Icon({ name, className = "pc-icon" }: { name: CardIcon; classNam
         <circle cx="24" cy="38" r="2.5" fill="currentColor" />
       </svg>
     );
-  if (name === "quality")
+  if (name === "unlock")
     return (
       <svg {...common} className={className} aria-hidden="true">
-        <path d="M14 8h20l8 10-18 22L6 18Z M6 18h36 M20 18l4-10 4 10 M20 18l4 22 4-22" />
+        <rect x="10" y="22" width="28" height="20" rx="2" />
+        <path d="M17 22v-8a7 7 0 0 1 13.5-2.6M24 30v5" />
+      </svg>
+    );
+  if (name === "lever")
+    return (
+      <svg {...common} className={className} aria-hidden="true">
+        <path d="M4 32 44 16M24 24l-7 14h14ZM6 42h36" />
+        <path d="M8 22.5l7.5-3 2.6 6.5-7.5 3Z" />
+      </svg>
+    );
+  if (name === "target")
+    return (
+      <svg {...common} className={className} aria-hidden="true">
+        <circle cx="22" cy="26" r="16" />
+        <circle cx="22" cy="26" r="9" />
+        <circle cx="22" cy="26" r="2.5" fill="currentColor" />
+        <path d="M22 26 40 8M34 8h6v6" />
       </svg>
     );
   return (
