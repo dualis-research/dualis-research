@@ -29,6 +29,7 @@ Independent equity research brand for **Thierry Matin** (client, friend, product
 - Product data and all published content in **English**. Thierry writes in English.
 - Not investment advice: every published piece carries a disclaimer.
 - No secrets in git (`.env*` ignored).
+- **Cloudflare tokens**: `CLOUDFLARE_API_TOKEN` (this repo: site, cron, bell deploys) and `CLOUDFLARE_GLOBAL_TOKEN` (private repo: mailer, relay, logs) hold ONE token scoped to the two Dualis accounts only (Dualis + Thierry's), never Distribute.you. Both died between 2026-11-24 and 11-30 in the post-breach rotation of Kevin's Cloudflare tokens (deploys: `Authentication error [code: 10000]`); deployed Workers keep running, only deploys stop. Check = private `cf-token.yml`; a new one is made by Kevin in the dashboard (no token we hold can mint one), never by Thierry.
 
 ## Thierry
 - Lives/works in **Astana, with Kevin (UTC+5)**: schedule anything "morning" at 08:00 Astana.
