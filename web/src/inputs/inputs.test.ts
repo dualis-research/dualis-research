@@ -114,7 +114,7 @@ describe("record_inputs", () => {
   it("defaults saidAt to now", async () => {
     const before = Date.now();
     await push([{ author: "thierry", kind: "info", scope: "portfolio", text: "I trimmed the position last week." }]);
-    const [row] = await listInputs({ author: "thierry", kind: "info", limit: 1 });
+    const [row] = await listInputs({ kind: "info", limit: 1 });
     expect(row.scope).toBe("portfolio");
     expect(row.saidAt.getTime()).toBeGreaterThanOrEqual(before - 1000);
   });
@@ -122,7 +122,7 @@ describe("record_inputs", () => {
 
 describe("the Inputs page reads", () => {
   it("lists newest first, filters by kind and ticker, counts per kind and opens one input", async () => {
-    expect((await listInputs({ author: "thierry", kind: "question" })).map((r) => r.text)).toEqual(["Why did the margin fall in the first half?", "Why did the margin fall in the first half?"]);
+    expect((await listInputs({ kind: "question" })).map((r) => r.text)).toEqual(["Why did the margin fall in the first half?", "Why did the margin fall in the first half?"]);
     expect(await listInputs({ symbol: "ZZZZ" })).toHaveLength(1);
     expect(await inputCounts()).toEqual({ question: 2, view: 1, file: 1, info: 2 });
     const [first] = await listInputs({ limit: 1 });
@@ -193,7 +193,7 @@ describe("read tools", () => {
   it("list_inputs gives his own pushed events, newest first, filtered", async () => {
     const text = (await callResearchTool("list_inputs", { symbol: "CCLD", kind: "view" }))!.text;
     expect(text).toBe("1 input, newest first (said at | author | kind | about | words):\n- 2026-11-21 10:00 UTC | Thierry | view | CCLD Fakeco Health | I think the market misses the recurring revenue.");
-    expect((await callResearchTool("list_inputs", { author: "thierry", kind: "file" }))!.text).toContain("file « model.xlsx » | ZZZZ | Revenue 2026: 120");
+    expect((await callResearchTool("list_inputs", { kind: "file" }))!.text).toContain("file « model.xlsx » | ZZZZ | Revenue 2026: 120");
     expect((await callResearchTool("list_inputs", { symbol: "NONE" }))!.text).toBe("No input pushed yet on NONE.");
     await expect(callResearchTool("list_inputs", { limit: 500 })).rejects.toThrow(/1 to 100/);
   });
