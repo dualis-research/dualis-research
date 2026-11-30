@@ -8,6 +8,8 @@ export type Publication = {
   url: string;
   title: string;
   subtitle: string | null;
+  /** The line shown under the title (Thierry 2026-11-27): the subtitle when short, else a short summary, his wording first. */
+  summary: string | null;
   publishedAt: string | null;
   audience: string | null;
   wordCount: number | null;
@@ -25,7 +27,7 @@ export type Publication = {
  */
 export const getPublications = cache(async (): Promise<Publication[]> => {
   const rows = await getSql()`
-    select id, url, title, subtitle, published_at, audience, word_count, tickers, topics, research_category,
+    select id, url, title, subtitle, short_summary, published_at, audience, word_count, tickers, topics, research_category,
       cover_photo_url, cover_photo_credit, cover_photo_link
     from gold.content_library
     where publication_kind = 'own' and format = 'substack-article'
@@ -35,6 +37,7 @@ export const getPublications = cache(async (): Promise<Publication[]> => {
     url: String(r.url),
     title: String(r.title),
     subtitle: (r.subtitle as string | null) || null,
+    summary: (r.short_summary as string | null) || (r.subtitle as string | null) || null,
     publishedAt: r.published_at === null ? null : new Date(r.published_at as string).toISOString(),
     audience: r.audience as string | null,
     wordCount: r.word_count === null ? null : Number(r.word_count),

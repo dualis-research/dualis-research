@@ -8,6 +8,7 @@ import { contentPicks } from "./dimensions/content-picks";
 import { contentVisuals } from "./dimensions/content-visuals";
 import { contentPosts } from "./dimensions/content-posts";
 import { coverPhotos } from "./dimensions/cover-photos";
+import { researchSummary } from "./dimensions/research-summary";
 import { contentReplies } from "./dimensions/content-replies";
 import { contentVoices } from "./dimensions/content-voices";
 import { news } from "./dimensions/news";
@@ -65,7 +66,8 @@ import type { Dimension } from "./types";
  * kpi-reversal (D: each Price Driver in continuation, reversal or noise, only on a weak or strong narrative) ->
  * signals (E: is the narrative turning? the Signal is its output) -> stock-story (F: the story of the stock, Thierry
  * 2026-11-26) -> signal-alerts -> emphasis.
- * Cover photos right after content-posts: one photo per own article for the website covers.
+ * Cover photos right after content-posts: one photo per own article for the website covers; research-summary after it: the
+ * line under each report on the website (Claude's summary of a subtitle over 140 characters, Thierry 2026-11-27).
  * Content ideas after content-voices (the day's Ideas, scored per channel x format); content-picks after it files the day's 2 posts (best X post, best Substack Note); content-drafts after it writes the drafts Thierry asked for and the picks; content-visuals after it draws each drafted Idea's chart, card, video and news capture.
  * Intraday price (5-minute bars, Yahoo) alone in its stage right after price (Yahoo rate limit): it moves gold.quotes to the latest 5-minute price, so EV, valuation, every judge and the live test read the real price, and market reaction the price at the minute a news item lands.
  * Sandbox accounts and posts after content-visuals (Kevin 2026-11-11; signals only since 2026-11-13): each fake account writes 5 posts a day on the day's best signal Ideas, text and picture, from the skills (content-matrix); sandbox-visuals draws each post's picture; sandbox-image-fix (skill image-correction) looks at each picture and corrects its spec until clean (3 passes); sandbox-review (skill content-review) reads them, edits the writing skills on a failure and the day is written again (3 rounds max). A connected X account publishes them (x-publish, below).
@@ -81,12 +83,12 @@ import type { Dimension } from "./types";
  * judge and verdicts, an urgent email per critical item, never the morning digest.
  * Emphasis after them (Kevin 2026-11-23): a second Claude pass bolds the key words of every text Claude wrote for the console.
  */
-export const DIMENSIONS: readonly Dimension[] = [watchlist, portfolio, companyProfile, news, newsHistory, translateDim, onedrive, price, intradayPrice, filingsDimension, filingDocumentsDim, onedriveFilings, earnings, financials, consensusDim, peersDim, fxDim, valuationDim, marketReactionDim, kpiDriversDim, analysis, kpiReversalDim, signalsDim, stockStoryDim, signalAlertsDim, emphasisDim, contentAccounts, contentPosts, coverPhotos, contentVoices, contentIdeas, contentPicks, contentDrafts, contentVisuals, sandboxAccounts, sandboxPosts, sandboxVisuals, sandboxImageFix, sandboxReview, contentDispatch, contentReplies, growthOutreach, substackNetwork, growthBriefDim, xPublish, dailyEmailDim, newsAlertDim];
+export const DIMENSIONS: readonly Dimension[] = [watchlist, portfolio, companyProfile, news, newsHistory, translateDim, onedrive, price, intradayPrice, filingsDimension, filingDocumentsDim, onedriveFilings, earnings, financials, consensusDim, peersDim, fxDim, valuationDim, marketReactionDim, kpiDriversDim, analysis, kpiReversalDim, signalsDim, stockStoryDim, signalAlertsDim, emphasisDim, contentAccounts, contentPosts, coverPhotos, researchSummary, contentVoices, contentIdeas, contentPicks, contentDrafts, contentVisuals, sandboxAccounts, sandboxPosts, sandboxVisuals, sandboxImageFix, sandboxReview, contentDispatch, contentReplies, growthOutreach, substackNetwork, growthBriefDim, xPublish, dailyEmailDim, newsAlertDim];
 
 /**
  * Growth and content dimensions (Substack crawl, outreach, posts, voices, drafts); `core` = everything else, the analysis chain.
  */
-export const GROWTH_DIMENSIONS: readonly string[] = ["content-accounts", "content-posts", "cover-photos", "content-voices", "content-ideas", "content-picks", "content-drafts", "content-visuals", "sandbox-accounts", "content-dispatch", "content-replies", "growth-outreach", "substack-network", "growth-brief"];
+export const GROWTH_DIMENSIONS: readonly string[] = ["content-accounts", "content-posts", "cover-photos", "research-summary", "content-voices", "content-ideas", "content-picks", "content-drafts", "content-visuals", "sandbox-accounts", "content-dispatch", "content-replies", "growth-outreach", "substack-network", "growth-brief"];
 
 /**
  * Stages of a collect (Kevin 2026-11-06: « comment speeder x10 »): the dimensions of one stage run at the same time,
