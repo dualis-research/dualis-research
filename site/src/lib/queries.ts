@@ -1,6 +1,7 @@
 import { cache } from "react";
 import { getSql } from "./db";
 import type { ResearchCategory } from "./model";
+import { slugOf, SUMMARIES } from "./summaries";
 
 /** One piece Thierry PUBLISHED on his Substack (gold.content_library, his own publications, articles only). */
 export type Publication = {
@@ -8,7 +9,7 @@ export type Publication = {
   url: string;
   title: string;
   subtitle: string | null;
-  /** The line shown under the title (Thierry 2026-11-27): the subtitle when short, else a short summary, his wording first. */
+  /** The line shown under the title (Thierry 2026-11-27): his wording (`lib/summaries.ts`), else the subtitle when short, else Claude's short summary. */
   summary: string | null;
   publishedAt: string | null;
   audience: string | null;
@@ -37,7 +38,7 @@ export const getPublications = cache(async (): Promise<Publication[]> => {
     url: String(r.url),
     title: String(r.title),
     subtitle: (r.subtitle as string | null) || null,
-    summary: (r.short_summary as string | null) || (r.subtitle as string | null) || null,
+    summary: SUMMARIES[slugOf(String(r.url))] ?? ((r.short_summary as string | null) || (r.subtitle as string | null) || null),
     publishedAt: r.published_at === null ? null : new Date(r.published_at as string).toISOString(),
     audience: r.audience as string | null,
     wordCount: r.word_count === null ? null : Number(r.word_count),

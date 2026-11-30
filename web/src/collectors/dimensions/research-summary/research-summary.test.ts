@@ -1,6 +1,5 @@
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { callConsoleTool } from "@/connector/console-tools";
 import * as content from "@/db/schema/content";
 import type { Db } from "@/db/types";
 import type { Complete } from "@/llm/complete";
@@ -56,23 +55,6 @@ describe("research-summary", () => {
     await db.update(content.contentPosts).set({ subtitle: `${LONG} Edited.` }).where(eq(content.contentPosts.urlKey, "own/miraial"));
     await runDimension(db, researchSummary, { trigger: "test", ctx: ctx() });
     expect(prompts).toHaveLength(2);
-  });
-
-  it("Thierry's wording through the connector wins, kept as he wrote it, and the list says whose words they are", async () => {
-    await runDimension(db, researchSummary, { trigger: "test", ctx: ctx() });
-    const deps = { userId: "user_1", write: <T,>(fn: (d: Db) => Promise<T>) => fn(db) };
-    const out = await callConsoleTool("set_research_summary", { article: `https://${OWN}/p/miraial/`, summary: "  Wafer carriers are a growth business now.  " }, deps);
-    expect(out?.text).toContain("Wafer carriers are a growth business now.");
-    expect((await gold("miraial")).shortSummary).toBe("Wafer carriers are a growth business now.");
-    await callConsoleTool("set_research_summary", { article: "portfolio update", summary: "Our open ideas, one by one." }, deps);
-    expect((await gold("update")).shortSummary).toBe("Our open ideas, one by one.");
-
-    const list = await callConsoleTool("list_research_summaries", {}, deps);
-    expect(list?.text).toContain("Shown (his wording");
-    expect(list?.text).not.toContain("aurelion");
-
-    await expect(callConsoleTool("set_research_summary", { article: "One", summary: "x" }, deps)).rejects.toThrow(/No published report/);
-    await expect(callConsoleTool("set_research_summary", { article: "Miraial", summary: " " }, deps)).rejects.toThrow(/empty/);
   });
 
   it("cleans quotes and dashes only", () => {
