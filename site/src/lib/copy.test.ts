@@ -90,7 +90,7 @@ describe("site copy and colours", () => {
     expect(files.filter((f) => f.text.includes('"/company"')).map((f) => f.path)).toEqual([]);
     const page = text(join("app", "investment-process", "page.tsx"));
     expect(page).toContain("Primary Setups");
-    expect(page).toContain("We seek to play winnable games. The best odds sit where fewer eyes look.");
+    expect(page).toContain("We seek to play winnable games. The best odds sit at the least competitive tables.");
     expect(text(join("components", "edge-figures.tsx"))).not.toContain("<text");
     expect(text(join("app", "research", "page.tsx"))).toContain("The research we publish");
     expect(text(join("lib", "model.ts"))).toMatch(/ytdPct: 56,[\s\S]*benchmarkPct: 14,/);
@@ -98,6 +98,28 @@ describe("site copy and colours", () => {
     expect(css).toMatch(/--wrap: 1340px;/);
     expect(css).not.toMatch(/max-width: 1340px/);
     expect(text(join("app", "page.tsx"))).toContain('poster="/video/hero-first-frame.jpg"');
+  });
+
+  // Thierry 2026-11-30: his lines for Investment Process and Team; the three edge figures play once as they scroll into
+  // view and stand in their final shape under reduced motion.
+  it("carries Thierry's round of 2026-11-30", () => {
+    const text = (end: string) => files.find((f) => f.path.endsWith(end))?.text ?? "";
+    const page = text(join("app", "investment-process", "page.tsx"));
+    expect(page).toContain("We look for gaps in expectations and fundamentals, where the rate of change in fundamentals is mispriced.");
+    for (const key of ["Edge first", "Global Coverage", "On the record"]) expect(page).toContain(`key: "${key}"`);
+    expect(page).not.toMatch(/drifted far|markets-line|Under-covered themes|Overlooked quality/);
+    expect(page).toContain("n<sup>th</sup>-order thematic effects");
+    expect(page).toContain("<NetworkFigure />");
+    const team = text(join("app", "team", "page.tsx"));
+    expect(team).toContain("3<sup>rd</sup> person.");
+    expect(team).not.toMatch(/Career|poker room/);
+    expect(text(join("lib", "winnable.ts"))).toContain('team: "Analysts with diverse institutional backgrounds"');
+    const figures = text(join("components", "edge-figures.tsx"));
+    expect(figures.match(/<EdgeReveal>/g)).toHaveLength(3);
+    const css = text(join("app", "globals.css"));
+    const motion = css.slice(css.indexOf("@media (prefers-reduced-motion: no-preference) {\n  /* Waiting to be seen"));
+    expect(motion.length).toBeGreaterThan(0);
+    expect(css.replace(motion, "")).not.toMatch(/\[data-reveal="(idle|in)"\]/);
   });
 
   // Kevin 2026-11-06: dark professional indigo, no light purple anywhere.

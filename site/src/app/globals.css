@@ -947,35 +947,17 @@ body:has(.hero) .site-footer {
   font-size: 24px;
   color: var(--ink);
 }
+/* A superscript (« 3rd », « nth ») sits in the line without opening it up. */
+sup {
+  font-size: 0.6em;
+  line-height: 0;
+  vertical-align: 0.6em;
+}
 .person-text .role {
   font-family: var(--font-sans), system-ui, sans-serif;
   font-weight: 600;
   font-size: 15px;
   margin-top: 6px;
-}
-.career {
-  list-style: none;
-  padding: 0;
-  margin-top: 28px !important;
-  border-top: 1px solid var(--rule);
-}
-.career li {
-  display: grid;
-  grid-template-columns: 120px 1fr;
-  gap: 16px;
-  padding: 12px 0;
-  border-bottom: 1px solid var(--rule);
-  font-size: 15px;
-}
-.career .when {
-  font-family: var(--font-sans), system-ui, sans-serif;
-  color: var(--muted);
-  font-size: 14px;
-}
-.career .role {
-  display: block;
-  color: var(--muted);
-  font-size: 14px;
 }
 .person-links {
   display: flex;
@@ -1551,13 +1533,6 @@ body:has(.hero) .site-footer {
   line-height: 1.2;
   color: var(--ink);
 }
-.markets-line {
-  margin-top: 40px;
-  font-family: var(--font-sans), system-ui, sans-serif;
-  font-size: 14px;
-  letter-spacing: 0.04em;
-  color: var(--muted);
-}
 
 /* Small screens */
 @media (max-width: 960px) {
@@ -1829,7 +1804,7 @@ h2 + .lead,
   background: #fff;
 }
 
-/* Investment Process: Inflections full width, three smaller setups under it (Thierry 2026-11-30), then dispersion and asymmetry, text left and its figure right. */
+/* Investment Process: Inflections full width, three smaller setups under it (Thierry 2026-11-30), then dispersion, asymmetry and the research web, text left and its figure right. */
 .setup-core,
 .setups article {
   border: 1px solid var(--rule);
@@ -1903,30 +1878,132 @@ h2 + .lead,
   width: 100%;
   height: auto;
 }
-/* Dispersion (Kevin 2026-11-18): one small dense circle that keeps widening and fading, the wider the range of
-   outcomes the paler; then it starts again. Still under reduced motion. */
-.ef-disperse {
+/* The three edge figures play once as they scroll into view (Thierry 2026-11-30, `EdgeReveal` sets data-reveal).
+   Outside the no-preference query nothing moves: the SVG as drawn is the final shape (reduced motion). */
+.edge-reveal {
+  width: 100%;
+}
+.ef-core,
+.ef-ring,
+.ef-node {
   transform-box: fill-box;
   transform-origin: center;
-  animation: ef-disperse 7s ease-in-out infinite;
 }
-@keyframes ef-disperse {
-  0%,
-  8% {
-    transform: scale(0.14);
-    fill-opacity: 1;
+.ef-grow {
+  transform-box: view-box;
+  transform-origin: 70px 165px;
+}
+.ef-edge {
+  stroke: var(--brand);
+  stroke-opacity: 0.34;
+  stroke-width: 1.2;
+}
+.ef-node {
+  fill: var(--brand);
+}
+.ef-node-3 {
+  fill: #fff;
+  stroke: var(--brand);
+  stroke-width: 1.5;
+}
+@media (prefers-reduced-motion: no-preference) {
+  /* Waiting to be seen: the start of each animation. */
+  [data-reveal="idle"] .ef-core {
+    transform: scale(0.25);
   }
-  82%,
-  100% {
+  [data-reveal="idle"] .ef-ring,
+  [data-reveal="idle"] .ef-node {
+    opacity: 0;
+  }
+  [data-reveal="idle"] .ef-grow {
+    transform: scale(0);
+  }
+  [data-reveal="idle"] .ef-edge {
+    stroke-dasharray: 1;
+    stroke-dashoffset: 1;
+  }
+  /* Dispersion: the dark core grows then stops; ring 2 grows out of it, then ring 3 out of ring 2. */
+  [data-reveal="in"] .ef-core {
+    animation: ef-core 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  }
+  [data-reveal="in"] .ef-ring-2 {
+    animation: ef-ring-2 1.1s cubic-bezier(0.2, 0.7, 0.2, 1) 0.9s both;
+  }
+  [data-reveal="in"] .ef-ring-3 {
+    animation: ef-ring-3 1.2s cubic-bezier(0.2, 0.7, 0.2, 1) 1.9s both;
+  }
+  /* Asymmetry: upside and downside grow together out of the origin. */
+  [data-reveal="in"] .ef-grow {
+    animation: ef-grow 1.6s cubic-bezier(0.3, 0.6, 0.2, 1) both;
+  }
+  /* Research web: the hub, then each ring of nodes with the lines joining it to the ring inside. */
+  [data-reveal="in"] .ef-node {
+    animation: ef-node 0.5s cubic-bezier(0.2, 0.7, 0.2, 1.3) var(--d) both;
+  }
+  [data-reveal="in"] .ef-edge {
+    stroke-dasharray: 1;
+    animation: ef-edge 0.6s ease-out var(--d) both;
+  }
+}
+@keyframes ef-core {
+  from {
+    transform: scale(0.25);
+  }
+  to {
     transform: scale(1);
-    fill-opacity: 0.07;
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .ef-disperse {
-    animation: none;
+/* Ring 2 starts at the core's size (34 / 76), ring 3 at ring 2's (76 / 120), hidden behind until they grow. */
+@keyframes ef-ring-2 {
+  from {
+    opacity: 0;
     transform: scale(0.45);
-    fill-opacity: 0.5;
+  }
+  1% {
+    opacity: 1;
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+@keyframes ef-ring-3 {
+  from {
+    opacity: 0;
+    transform: scale(0.63);
+  }
+  1% {
+    opacity: 1;
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+@keyframes ef-grow {
+  from {
+    transform: scale(0);
+  }
+  to {
+    transform: scale(1);
+  }
+}
+@keyframes ef-node {
+  from {
+    opacity: 0;
+    transform: scale(0);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+@keyframes ef-edge {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
   }
 }
 

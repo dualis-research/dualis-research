@@ -2,28 +2,28 @@ import type { Metadata } from "next";
 import { CtaBand } from "@/components/blocks";
 import { CardCarousel } from "@/components/card-carousel";
 import { Icon, type Card, type CardIcon } from "@/components/cards";
-import { AsymmetryFigure, DispersionFigure } from "@/components/edge-figures";
-import { MARKETS } from "@/lib/model";
+import { AsymmetryFigure, DispersionFigure, NetworkFigure } from "@/components/edge-figures";
 
 export const metadata: Metadata = { title: "Investment Process" };
 
 /**
  * Investment Process (« Company » until Kevin 2026-11-18, `/company` redirects) (Kevin 2026-11-06: « level up le professionalism, copie ce qui se fait de mieux chez les concurrents »):
- * Altas's photo hero and statement with three columns; what we look for as a card carousel, Inflections then three smaller setups (Thierry 2026-11-30) and two figures; the « play winnable games » line.
+ * Altas's photo hero and statement with three columns; what we look for as a card carousel, Inflections then three smaller setups (Thierry 2026-11-30) and three figures, each drawn as it scrolls into view (Thierry 2026-11-30); the « play winnable games » line.
  * Thierry 2026-11-06: no price vs value figure. Thierry 2026-11-09: no track record and no list of calls here (two
  * calls « makes it look like I've only got two things », the research portal holds them), and the line is unsigned
  * (« I haven't accomplished enough yet to start quoting myself »).
  */
+/** Three pillars, each a subtitle and its line (Thierry 2026-11-30, his words). */
 const PILLARS = [
-  { key: "Under-covered", body: "markets and small caps that few analysts follow and big funds cannot buy." },
-  { key: "Both sides", body: "long when a bad story turns, short when a hyped one cracks." },
-  { key: "On the record", body: "every call published with its thesis, then followed to the exit." },
+  { key: "Edge first", body: "We operate as generalists, but we always look for markets and assets where we believe we have an edge." },
+  { key: "Global Coverage", body: "We invest and trade assets globally, and conduct primary research anywhere from developed markets to frontier markets." },
+  { key: "On the record", body: "We publish each call and our portfolio's track record; our incentives are directly aligned with our clients." },
 ] as const;
 
 /**
  * What we look for, in Thierry's words (file of 2026-11-17): four cards flipped through as a carousel, then Inflections full
- * width and three smaller setups under « Primary Setups », then dispersion and asymmetry, each beside a figure with no words
- * (Kevin 2026-11-18). The site never names where he lives.
+ * width and three smaller setups under « Primary Setups », then dispersion, asymmetry and the research web, each beside a figure with no words
+ * (Kevin 2026-11-18; the third, Thierry 2026-11-30). The site never names where he lives.
  */
 const LOOK_FOR: readonly Card[] = [
   {
@@ -47,7 +47,12 @@ const LOOK_FOR: readonly Card[] = [
   {
     suit: "diamond",
     icon: "themes",
-    title: "Under-covered themes",
+    title: "nth-order thematic effects",
+    heading: (
+      <>
+        n<sup>th</sup>-order thematic effects
+      </>
+    ),
     line: "Crowded narratives are priced at the megacap level, but their second- and third-order effects across the value chain often aren’t priced as efficiently. Lesser-known themes in under-appreciated markets also tend to go unnoticed until the fundamentals begin to attract incremental buyers.",
   },
 ];
@@ -57,7 +62,10 @@ const CORE_SETUP = {
   title: "Inflections",
   icon: "inflection",
   lead: "The core setup we look for.",
-  body: "Consensus often extrapolates a recent trend linearly, which can lead to turning points in the fundamentals getting mispriced in both directions. Businesses priced for permanent decline can re-rate sharply on structural improvement. Stocks priced on a growth story can de-rate hard once earnings power stops supporting it. At the extremes, narrative and fundamentals reinforce each other, so outcomes are more lopsided than consensus models assume.",
+  body: [
+    "Consensus often extrapolates a recent trend linearly, which can lead to turning points in the fundamentals getting mispriced in both directions. Businesses priced for permanent decline can re-rate sharply on structural improvement. Stocks priced on a growth story can de-rate hard if growth slows.",
+    "Operating inflections, technological inflections, policy driven inflections, can all drive incremental buyers/sellers as narratives evolve. At the tails, narrative and fundamentals reinforce each other, so outcomes are more lopsided than consensus models assume, which can lead to higher alpha generation.",
+  ],
 } as const;
 
 const SETUPS: readonly { title: string; icon: CardIcon; body: string }[] = [
@@ -94,7 +102,7 @@ export default function InvestmentProcess() {
 
       <section className="section">
         <div className="wrap">
-          <p className="statement">We look where the price has drifted far from what the business is worth.</p>
+          <p className="statement">We look for gaps in expectations and fundamentals, where the rate of change in fundamentals is mispriced.</p>
           <div className="pillars">
             {PILLARS.map((p) => (
               <p key={p.key}>
@@ -102,7 +110,6 @@ export default function InvestmentProcess() {
               </p>
             ))}
           </div>
-          <p className="markets-line">Coverage: {MARKETS.join(" · ")}</p>
         </div>
       </section>
 
@@ -130,8 +137,9 @@ export default function InvestmentProcess() {
               {CORE_SETUP.title}
             </h3>
             <p>
-              <strong>{CORE_SETUP.lead}</strong> {CORE_SETUP.body}
+              <strong>{CORE_SETUP.lead}</strong> {CORE_SETUP.body[0]}
             </p>
+            <p>{CORE_SETUP.body[1]}</p>
           </article>
           <div className="setups">
             {SETUPS.map((s) => (
@@ -149,13 +157,15 @@ export default function InvestmentProcess() {
             <DispersionFigure />
             <p>We look for asymmetric bets where the upside is skewed in our favor relative to the potential downside of our trades.</p>
             <AsymmetryFigure />
+            <p>Our research focuses on the key drivers of businesses. We have developed proprietary tools that help us identify inflections across a wide range of businesses in different geographies.</p>
+            <NetworkFigure />
           </div>
         </div>
       </section>
 
       <section className="section">
         <figure className="wrap founder-quote">
-          <blockquote>We seek to play winnable games. The best odds sit where fewer eyes look.</blockquote>
+          <blockquote>We seek to play winnable games. The best odds sit at the least competitive tables.</blockquote>
         </figure>
       </section>
 

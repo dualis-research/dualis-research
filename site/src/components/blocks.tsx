@@ -112,32 +112,6 @@ export function CoverStrip({ posts }: { posts: Publication[] }) {
   );
 }
 
-/** His career, from his public LinkedIn profile (2026-11-04). */
-export const CAREER = [
-  { when: "2024 - now", where: "Dualis Research", role: "Founder and Lead Analyst" },
-  { when: "2023 - 2024", where: "Novacap", role: "Private equity investor" },
-  { when: "2022 - 2023", where: "BCA Research", role: "Research associate, FX and fixed income strategy" },
-  { when: "2021", where: "Fiera Capital", role: "Analyst, global equities" },
-  { when: "2021", where: "CI Global Asset Management", role: "Research analyst, global small cap equities" },
-  { when: "2020", where: "BCI", role: "Summer analyst, U.S. small cap equities" },
-] as const;
-
-export function Career() {
-  return (
-    <ul className="career">
-      {CAREER.map((c) => (
-        <li key={c.where}>
-          <span className="when">{c.when}</span>
-          <span>
-            <strong>{c.where}</strong>
-            <span className="role">{c.role}</span>
-          </span>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
 /** The three newest reports as rows: cover, shelf and date, title, subtitle, "Read the report" (after Altas's news list). */
 export function LatestResearch({ posts }: { posts: Publication[] }) {
   return (
