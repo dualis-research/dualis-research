@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 /**
  * Playing cards, the site's thread (Kevin 2026-11-11, after Thierry's « something like this but with a deck of cards »).
  * Thierry 2026-11-17: no Dualis logo on a card, a suit in two corners, nothing in the middle but an icon that fits the
@@ -7,7 +8,8 @@
 
 export type Suit = "spade" | "heart" | "club" | "diamond";
 export type CardIcon = "small-caps" | "cycle" | "globe" | "themes" | "inflection" | "unlock" | "lever" | "target";
-export type Card = { suit: Suit; icon: CardIcon; title: string; line: string };
+/** `title` names the card (key, labels); `heading`, when set, is how it prints (e.g. a superscript). */
+export type Card = { suit: Suit; icon: CardIcon; title: string; heading?: ReactNode; line: string };
 
 const SUIT_PATHS: Record<Suit, string> = {
   spade: "M12 2C8 7 3 10 3 14.5A4.2 4.2 0 0 0 10.6 17L9.4 22h5.2l-1.2-5A4.2 4.2 0 0 0 21 14.5C21 10 16 7 12 2Z",
@@ -103,7 +105,7 @@ export function PlayingCard({ card }: { card: Card }) {
         </span>
         <div className="pc-face">
           <Icon name={card.icon} />
-          <h3>{card.title}</h3>
+          <h3>{card.heading ?? card.title}</h3>
           <p>{card.line}</p>
         </div>
       </div>

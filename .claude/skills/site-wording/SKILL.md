@@ -16,9 +16,8 @@ Thierry owns the site's wording since 2026-11-09. You change TEXT only: the word
 | Research, four kinds of research | `lib/model.ts` `CATEGORIES` | title and text of Deep Dives, Primers, Updates, Other (also the portal's tabs) |
 | Research, FAQ | `components/blocks.tsx` `FAQ` | questions and answers |
 | Team | `app/team/page.tsx` | his name, role, bio paragraphs |
-| Team, career | `components/blocks.tsx` `CAREER` | dates, firms, roles |
 | Contact | `app/contact/page.tsx` | `TOPICS`, lines, link labels |
-| Poker line of Team, Contact, Subscribe | `lib/winnable.ts` `WINNABLE` | one short line per page (none on Home, Research, Company) |
+| Line under the band of Team, Contact, Subscribe | `lib/winnable.ts` `WINNABLE` | one short line per page (none on Home, Research, Company) |
 | Plans and prices | `lib/model.ts` `PLANS`, `app/subscribe/page.tsx` | |
 | Track record figures | `lib/model.ts` `TRACK_RECORD`, `BEST_CALLS` | only figures he published |
 | Footer | `components/chrome.tsx` | brand line, link labels |
