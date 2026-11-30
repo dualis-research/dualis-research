@@ -132,6 +132,22 @@ describe("site copy and colours", () => {
     expect(rule).not.toContain("translateX");
   });
 
+  // Thierry 2026-11-30, second round: Research loses its rows of the newest three and the disclaimer under the portal
+  // (the footer links the Disclaimer page), the cover strip is « Latest research »; the carousel swipes; the edge
+  // figures replay every 10 s; Team and Contact carry his lines.
+  it("carries Thierry's second round of 2026-11-30", () => {
+    const text = (end: string) => files.find((f) => f.path.endsWith(end))?.text ?? "";
+    const research = text(join("app", "research", "page.tsx"));
+    expect(research).toContain("<h2>Latest research</h2>");
+    expect(research).not.toMatch(/LatestResearch|Every report|All reports|DISCLAIMER/);
+    expect(text(join("components", "chrome.tsx"))).toContain('{ href: "/disclaimer", label: "Disclaimer" }');
+    expect(text(join("components", "card-carousel.tsx"))).toMatch(/onTouchStart[\s\S]*onTouchEnd/);
+    expect(text(join("components", "edge-reveal.tsx"))).toMatch(/REPLAY_MS = 10_000/);
+    expect(text(join("components", "edge-reveal.tsx"))).toContain('matchMedia("(prefers-reduced-motion: reduce)")');
+    expect(text(join("app", "team", "page.tsx"))).toContain("Dualis Research is supported by a team of junior analysts and technologists.");
+    expect(text(join("lib", "winnable.ts"))).toContain(`contact: "We'll get back to you as soon as possible."`);
+  });
+
   // Kevin 2026-11-06: dark professional indigo, no light purple anywhere.
   it.each(["#eceaf5", "#f5f4f9", "#b9b2ea", "#8c82d8", "#e3e1ec"])("never paints the light purple %s", (hex) => {
     expect(files.filter((f) => f.text.toLowerCase().includes(hex)).map((f) => f.path)).toEqual([]);

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { BEST_CALLS, CATEGORIES, categoryLabel, DISCLAIMER, formatDate, PLANS, TRACK_RECORD } from "@/lib/model";
+import { BEST_CALLS, CATEGORIES, DISCLAIMER, formatDate, PLANS, TRACK_RECORD } from "@/lib/model";
 import type { Publication } from "@/lib/queries";
 import { Cover } from "./cover";
 import { SubscribeButton } from "./subscribe-button";
@@ -105,30 +105,6 @@ export function CoverStrip({ posts }: { posts: Publication[] }) {
         <li key={p.id}>
           <a target="_blank" rel="noopener noreferrer" href={p.url} className="cs-item">
             <Cover post={p} />
-          </a>
-        </li>
-      ))}
-    </ol>
-  );
-}
-
-/** The three newest reports as rows: cover, shelf and date, title, summary line, "Read the report" (after Altas's news list). */
-export function LatestResearch({ posts }: { posts: Publication[] }) {
-  return (
-    <ol className="latest">
-      {posts.slice(0, 3).map((p) => (
-        <li key={p.id}>
-          <a target="_blank" rel="noopener noreferrer" href={p.url}>
-            <Cover post={p} />
-            <div>
-              <p className="lt-meta">{formatDate(p.publishedAt)}</p>
-              <h3 className="lt-title">{p.title}</h3>
-              {p.summary && <p className="lt-sub">{p.summary}</p>}
-              <p className="lt-foot">
-                <span className="lt-tag">{categoryLabel(p.category)}</span>
-                <span className="lt-read">Read the report ↗</span>
-              </p>
-            </div>
           </a>
         </li>
       ))}

@@ -41,6 +41,7 @@ export default async function Team() {
             </p>
           </div>
         </article>
+        <p className="team-note">Dualis Research is supported by a team of junior analysts and technologists.</p>
       </section>
       {posts.length > 0 && (
         <section className="wrap recent">
