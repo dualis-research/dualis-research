@@ -53,7 +53,7 @@ export function Portal({ posts }: { posts: Publication[] }) {
               <div className="pp-text">
                 <p className="pp-shelf">{categoryLabel(active.category)}</p>
                 <h3>{active.title}</h3>
-                {active.subtitle && <p>{active.subtitle}</p>}
+                {active.summary && <p>{active.summary}</p>}
                 <p className="pp-meta">
                   {formatDate(active.publishedAt)}
                   {active.wordCount ? ` · ${Math.max(1, Math.round(active.wordCount / 230))} min read` : ""}

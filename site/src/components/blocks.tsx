@@ -112,7 +112,7 @@ export function CoverStrip({ posts }: { posts: Publication[] }) {
   );
 }
 
-/** The three newest reports as rows: cover, shelf and date, title, subtitle, "Read the report" (after Altas's news list). */
+/** The three newest reports as rows: cover, shelf and date, title, summary line, "Read the report" (after Altas's news list). */
 export function LatestResearch({ posts }: { posts: Publication[] }) {
   return (
     <ol className="latest">
@@ -123,7 +123,7 @@ export function LatestResearch({ posts }: { posts: Publication[] }) {
             <div>
               <p className="lt-meta">{formatDate(p.publishedAt)}</p>
               <h3 className="lt-title">{p.title}</h3>
-              {p.subtitle && <p className="lt-sub">{p.subtitle}</p>}
+              {p.summary && <p className="lt-sub">{p.summary}</p>}
               <p className="lt-foot">
                 <span className="lt-tag">{categoryLabel(p.category)}</span>
                 <span className="lt-read">Read the report ↗</span>

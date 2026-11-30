@@ -196,6 +196,8 @@ export const goldContentLibrary = gold.table(
     format: text("format").notNull(),
     title: text("title").notNull(),
     subtitle: text("subtitle"),
+    /** The line the website shows under the title (dimension research-summary): Thierry's wording, else Claude's summary of a subtitle over 140 characters, else the subtitle. */
+    shortSummary: text("short_summary"),
     author: text("author"),
     publishedAt: timestamp("published_at", { withTimezone: true }),
     audience: text("audience"),

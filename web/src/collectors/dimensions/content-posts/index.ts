@@ -9,6 +9,7 @@ import { GATEWAYS } from "../substack-network/seeds";
 import type { Dimension, PromoteResult, Source, SourceContext } from "../../types";
 import { categorizeOwnArticles, categoriesByPost } from "./category";
 import { coverPhotosByPost } from "./cover";
+import { shortSummariesByPost } from "./summary";
 import { mergePost, type PostState } from "./merge";
 import { mentionedTickers, parseArchive, parseRss, type FeedMeta, type PostObservation, type TickerRef } from "./parse";
 
@@ -236,6 +237,7 @@ export async function rebuildGoldContent(db: Db) {
   const pubOf = new Map(pubs.map((p) => [p.host, p]));
   const categoryOf = await categoriesByPost(db);
   const photoOf = await coverPhotosByPost(db);
+  const summaryOf = await shortSummariesByPost(db, posts);
 
   const latest = await db
     .selectDistinctOn([fetches.source, fetches.subject], {
@@ -263,6 +265,7 @@ export async function rebuildGoldContent(db: Db) {
             format: p.format,
             title: p.title,
             subtitle: p.subtitle,
+            shortSummary: summaryOf.get(p.id) ?? null,
             author: p.author,
             publishedAt: p.publishedAt,
             audience: p.audience,

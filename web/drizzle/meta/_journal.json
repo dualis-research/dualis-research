@@ -505,6 +505,13 @@
       "when": 1795709339670,
       "tag": "0071_stock_story",
       "breakpoints": true
+    },
+    {
+      "idx": 72,
+      "version": "7",
+      "when": 1796046082828,
+      "tag": "0072_research-short-summary",
+      "breakpoints": true
     }
   ]
 }
