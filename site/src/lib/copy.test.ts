@@ -122,6 +122,16 @@ describe("site copy and colours", () => {
     expect(css.replace(motion, "")).not.toMatch(/\[data-reveal="(idle|in)"\]/);
   });
 
+  // Thierry 2026-11-30: on a phone or tablet the carousel's hidden side cards stay in place, never pushed aside where
+  // they made the page wider than the screen.
+  it("keeps the carousel's hidden cards inside a small screen", () => {
+    const css = files.find((f) => f.path.endsWith(join("app", "globals.css")))?.text ?? "";
+    const small = css.slice(css.indexOf("@media (max-width: 1180px) {"));
+    const rule = small.match(/\.carousel-card\[data-place="prev"\] \{([^}]*)\}/)?.[1] ?? "";
+    expect(rule).toMatch(/transform: scale\(0\.72\);/);
+    expect(rule).not.toContain("translateX");
+  });
+
   // Kevin 2026-11-06: dark professional indigo, no light purple anywhere.
   it.each(["#eceaf5", "#f5f4f9", "#b9b2ea", "#8c82d8", "#e3e1ec"])("never paints the light purple %s", (hex) => {
     expect(files.filter((f) => f.text.toLowerCase().includes(hex)).map((f) => f.path)).toEqual([]);
