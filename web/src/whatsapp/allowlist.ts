@@ -32,21 +32,26 @@ export function jidUser(jid: string): string {
   return jid.split("@")[0].split(":")[0];
 }
 
+/** How a JID addresses a person: by phone ("15550000001@s.whatsapp.net", "@c.us", Meta-hosted "@hosted") or by
+ * privacy id ("1276@lid", "@hosted.lid"); null for groups, broadcasts, newsletters and anything else. */
+export function jidForm(jid: string): "phone" | "lid" | null {
+  const server = jid.slice(jid.indexOf("@") + 1);
+  if (server === "s.whatsapp.net" || server === "c.us" || server === "hosted") return "phone";
+  if (server === "lid" || server === "hosted.lid") return "lid";
+  return null;
+}
+
 /**
- * The allowlisted contact behind any of the JIDs WhatsApp gives for a chat (phone JID, lid JID, or the alternate
- * one Baileys attaches), or null. Group, broadcast and newsletter chats never match.
+ * The allowlisted contact behind any of the JIDs WhatsApp gives for a chat (phone JID, lid JID, hosted forms, or the
+ * alternate one Baileys attaches), or null. Group, broadcast and newsletter chats never match.
  */
 export function allowedContact(jids: (string | null | undefined)[], list: AllowedContact[] = allowlist()): AllowedContact | null {
   for (const jid of jids) {
-    if (!jid) continue;
+    if (!jid || !jid.includes("@")) continue;
     const user = jidUser(jid);
-    if (jid.endsWith("@s.whatsapp.net")) {
-      const hit = list.find((c) => c.phone === user);
-      if (hit) return hit;
-    } else if (jid.endsWith("@lid")) {
-      const hit = list.find((c) => c.lids.includes(user));
-      if (hit) return hit;
-    }
+    const form = jidForm(jid);
+    const hit = form === "phone" ? list.find((c) => c.phone === user) : form === "lid" ? list.find((c) => c.lids.includes(user)) : undefined;
+    if (hit) return hit;
   }
   return null;
 }

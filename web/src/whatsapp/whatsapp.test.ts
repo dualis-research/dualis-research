@@ -5,9 +5,9 @@ import { goldWhatsappConversation, whatsappMessages, whatsappOutbox } from "../d
 import type { Db } from "../db/types";
 import { testDb } from "../test/db";
 import { allowedContact, allowlist } from "./allowlist";
-import { inboundEntry, receiptEntry } from "./inbound";
+import { inboundEntry, receiptEntry, stubEntry } from "./inbound";
 import { claimDue, enqueue, failInterrupted, processOutbox, type Sender, SIGNATURE } from "./outbox";
-import { ingest } from "./store";
+import { ingest, SOURCE_HISTORY } from "./store";
 
 const THIERRY = "15550000001@s.whatsapp.net";
 const KEVIN = "15550000002@s.whatsapp.net";
@@ -52,6 +52,62 @@ describe("whatsapp", () => {
     expect(inboundEntry(textMessage("S1", "4412345678@s.whatsapp.net", "hello Sophie"))).toBeNull();
     // A lid chat whose alternate JID is Thierry's phone.
     expect(inboundEntry(textMessage("L1", "999@lid", "hi", false, { remoteJidAlt: THIERRY }))?.contact.name).toBe("Thierry");
+  });
+
+  it("records an allowlisted contact under every JID form WhatsApp uses (WA-INBOUND-1130)", async () => {
+    const forms: [string, string, Record<string, unknown>][] = [
+      ["phone", THIERRY, {}],
+      ["phone with device", "15550000001:14@s.whatsapp.net", {}],
+      ["legacy c.us", "15550000001@c.us", {}],
+      ["lid", "10000000000001@lid", {}],
+      ["lid with device", "10000000000001:15@lid", {}],
+      ["hosted lid", "10000000000001@hosted.lid", {}],
+      ["hosted phone", "15550000001@hosted", {}],
+      ["unknown lid, phone alternate", "999@lid", { remoteJidAlt: THIERRY }],
+      ["unknown lid, sender phone", "999@lid", { senderPn: THIERRY }],
+      ["phone chat, lid alternate", "777@s.whatsapp.net", { remoteJidAlt: "10000000000001@lid" }],
+    ];
+    for (const [name, jid, extra] of forms) {
+      const hit = inboundEntry(textMessage(`F-${name}`, jid, "go", false, extra));
+      expect(hit?.contact.name, name).toBe("Thierry");
+      expect(hit?.entry.request, name).toEqual({ contact: "15550000001", direction: "in" });
+    }
+    // A new lid we never listed: matched once Baileys' lid -> phone map resolves it (extraJids).
+    expect(inboundEntry(textMessage("N1", "555@lid", "go"))).toBeNull();
+    expect(inboundEntry(textMessage("N1", "555@lid", "go"), { extraJids: [THIERRY] })?.contact.name).toBe("Thierry");
+    // Recorded end to end, and a history copy of the same message adds a source, never a second row.
+    const live = inboundEntry(textMessage("N2", "10000000000001@lid", "change that", false, { remoteJidAlt: THIERRY }))!;
+    const fromHistory = inboundEntry(textMessage("N2", "10000000000001@lid", "change that"), { source: SOURCE_HISTORY })!;
+    await ingest(db, [live.entry]);
+    await ingest(db, [fromHistory.entry]);
+    const gold = await db.select().from(goldWhatsappConversation);
+    expect(gold).toHaveLength(1);
+    expect(gold[0]).toMatchObject({ contact: "15550000001", direction: "in", body: "change that" });
+    expect([...gold[0].sources].sort()).toEqual(["whatsapp", "whatsapp-history"]);
+  });
+
+  it("never records a contact off the allowlist, whatever the JID form", async () => {
+    const strangers = ["4412345678@s.whatsapp.net", "4412345678@c.us", "4412345678@hosted", "888@lid", "888@hosted.lid", "status@broadcast", "1203630@newsletter"];
+    for (const jid of strangers) {
+      expect(inboundEntry(textMessage(`X-${jid}`, jid, "hi")), jid).toBeNull();
+      expect(stubEntry({ key: { id: `Y-${jid}`, remoteJid: jid, fromMe: false }, messageStubType: 2 }), jid).toBeNull();
+    }
+    // Thierry inside a group is still a group.
+    expect(inboundEntry(textMessage("G2", "1203630@g.us", "hi", false, { participant: "10000000000001@lid", participantAlt: THIERRY }))).toBeNull();
+    expect(await db.select().from(fetches)).toHaveLength(0);
+  });
+
+  it("keeps an allowlisted message that arrived empty as a visible bronze error, never in the conversation", async () => {
+    const raw = { key: { id: "E1", remoteJid: "10000000000001@lid", remoteJidAlt: THIERRY, fromMe: false }, messageStubType: 2, messageStubParameters: ["Message absent from node"] };
+    expect(inboundEntry(raw)).toBeNull();
+    const stub = stubEntry(raw)!;
+    expect(stub).toMatchObject({ subject: "stub:E1", request: { contact: "15550000001", direction: "in" } });
+    expect(stub.error).toContain("Message absent from node");
+    await ingest(db, [stub]);
+    expect(await db.select().from(fetches)).toHaveLength(1);
+    expect(await db.select().from(goldWhatsappConversation)).toHaveLength(0);
+    // A message with content is never a stub.
+    expect(stubEntry(textMessage("E2", THIERRY, "go"))).toBeNull();
   });
 
   it("promotes an inbound message once per WhatsApp id, every bronze sighting kept", async () => {

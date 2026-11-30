@@ -9,10 +9,12 @@ import { parseMessage } from "./parse";
 export const DIMENSION = "whatsapp";
 export const SOURCE_WHATSAPP = "whatsapp";
 export const SOURCE_WHISPER = "whisper";
+/** A message the phone handed over in a history sync (on demand or at reconnect), not live. */
+export const SOURCE_HISTORY = "whatsapp-history";
 
 /** One raw fact the service saw, before it lands in bronze. Subjects: message:, receipt:, media:, transcript:, send:. */
 export type BronzeEntry = {
-  source: typeof SOURCE_WHATSAPP | typeof SOURCE_WHISPER;
+  source: typeof SOURCE_WHATSAPP | typeof SOURCE_WHISPER | typeof SOURCE_HISTORY;
   subject: string;
   request: Record<string, unknown>;
   payload?: unknown;

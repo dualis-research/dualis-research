@@ -56,8 +56,8 @@ async function serviceSends() {
   return queued;
 }
 
-async function thierrySays(body: string, replyTo: string | null, waId = `IN-${crypto.randomUUID().slice(0, 6)}`) {
-  await db.insert(goldWhatsappConversation).values({ id: crypto.randomUUID(), waMessageId: waId, contact: KEVIN, contactName: "Kevin", direction: "in", kind: "text", body, text: body, replyToWaId: replyTo, sentAt: new Date(), sources: ["whatsapp"] });
+async function thierrySays(body: string, replyTo: string | null, waId = `IN-${crypto.randomUUID().slice(0, 6)}`, sentAt = new Date()) {
+  await db.insert(goldWhatsappConversation).values({ id: crypto.randomUUID(), waMessageId: waId, contact: KEVIN, contactName: "Kevin", direction: "in", kind: "text", body, text: body, replyToWaId: replyTo, sentAt, sources: ["whatsapp"] });
   return waId;
 }
 
@@ -112,6 +112,15 @@ describe("content-replies", () => {
     const [sent] = await serviceSends();
     return `OUT-${sent.id.slice(0, 6)}`;
   }
+
+  it("never acts on an answer older than a day (a message recovered late from the phone's history)", async () => {
+    const quoted = await sendDraft();
+    await thierrySays("go", quoted, "IN-OLD", new Date(Date.now() - 30 * 3600_000));
+    const complete = fakeComplete("approve");
+    await runDimension(db, contentReplies, { trigger: "whatsapp", ctx: ctx(complete) });
+    expect(complete).not.toHaveBeenCalled();
+    expect((await db.select().from(whatsappOutbox)).filter((o) => o.replyToWaId === "IN-OLD")).toHaveLength(0);
+  });
 
   it("a change request rewrites the draft as a new version and sends it back, quoting him", async () => {
     const quoted = await sendDraft();

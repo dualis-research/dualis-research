@@ -1,18 +1,18 @@
 import makeWASocket, { BufferJSON, DisconnectReason, downloadMediaMessage, makeCacheableSignalKeyStore, type WAMessage, type WASocket } from "baileys";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import pino from "pino";
 import postgres from "postgres";
 import QRCode from "qrcode";
 import { fetches } from "../../web/src/db/schema/bronze";
-import { whatsappLink } from "../../web/src/db/schema/whatsapp";
+import { goldWhatsappConversation, whatsappLink, whatsappMessages } from "../../web/src/db/schema/whatsapp";
 import type { Db } from "../../web/src/db/types";
-import { allowlist, jidUser, phoneJid } from "../../web/src/whatsapp/allowlist";
+import { type AllowedContact, allowlist, jidForm, jidUser, phoneJid } from "../../web/src/whatsapp/allowlist";
 import { pairingDue } from "../../web/src/whatsapp/pairing";
-import { inboundEntry, receiptEntry } from "../../web/src/whatsapp/inbound";
+import { inboundEntry, personJids, receiptEntry, stubEntry } from "../../web/src/whatsapp/inbound";
 import { listenBell } from "../../web/src/whatsapp/bell";
 import { failInterrupted, nextDueAt, processOutbox, type Sender } from "../../web/src/whatsapp/outbox";
-import { type BronzeEntry, DIMENSION, ingest, SOURCE_WHATSAPP, SOURCE_WHISPER } from "../../web/src/whatsapp/store";
+import { type BronzeEntry, DIMENSION, ingest, SOURCE_HISTORY, SOURCE_WHATSAPP, SOURCE_WHISPER } from "../../web/src/whatsapp/store";
 import { openAuth } from "./auth";
 import { ON_IDLE_TICK, ON_INBOUND, runHosted } from "./hosted";
 import { transcribe } from "./transcribe";
@@ -34,6 +34,11 @@ const REPLY_DEBOUNCE_MS = 20_000;
 const AUTH_DIR = process.env.AUTH_DIR ?? "/data/auth";
 /** While not linked, how often Settings is checked for a "link with a code" request (the QR already keeps the DB awake then). */
 const PAIRING_POLL_MS = 5_000;
+/** How many messages the phone is asked for per allowlisted chat, and how often at most (WA-INBOUND-1130). */
+const CATCH_UP_COUNT = 50;
+const CATCH_UP_MIN_GAP_MS = 5 * 60_000;
+/** A message recovered from history this recent still gets the reply dimension (content-replies has its own age cap). */
+const RECENT_MS = 24 * 3600_000;
 
 const url = process.env.DATABASE_URL_UNPOOLED || process.env.DATABASE_URL;
 if (!url) throw new Error("DATABASE_URL_UNPOOLED / DATABASE_URL is not set");
@@ -84,10 +89,42 @@ function bumpActive() {
   schedule(ACTIVE_TICK_MS);
 }
 
-async function handleMessage(msg: WAMessage) {
+/**
+ * The phone JIDs behind the lids of a raw key, from Baileys' own lid <-> phone map: a chat WhatsApp addresses by a lid
+ * we have not listed yet (a new privacy id) still matches the contact's phone (WA-INBOUND-1130).
+ */
+async function resolvedJids(raw: { key?: unknown }): Promise<string[]> {
+  const out: string[] = [];
+  for (const jid of personJids(raw)) {
+    if (jidForm(jid) !== "lid") continue;
+    const pn = await sock?.signalRepository.lidMapping.getPNForLID(jid).catch(() => null);
+    if (pn) out.push(pn);
+  }
+  return out;
+}
+
+/** Only the FORMS of a key's JIDs (never the digits): enough to see a new addressing scheme in the logs. */
+function jidForms(raw: { key?: unknown }): string {
+  return personJids(raw).map((j) => j.slice(j.indexOf("@"))).join(",") || "none";
+}
+
+async function handleMessage(msg: WAMessage, upsertType: string) {
   const raw = toJson(msg);
-  const hit = inboundEntry(raw);
-  if (!hit) return;
+  const extraJids = await resolvedJids(raw);
+  const hit = inboundEntry(raw, { extraJids });
+  if (!hit) {
+    const stub = stubEntry(raw, extraJids);
+    if (stub) {
+      // The sender's phone did not give this device the content: say it, keep it, and ask the phone for the chat.
+      console.warn(`[wa] ${stub.request.direction} ${stub.subject} from an allowlisted chat arrived empty: ${stub.error} (${upsertType})`);
+      await ingest(db, [stub]);
+      void catchUp("empty message");
+    } else if (!msg.key.fromMe && msg.message && !msg.key.remoteJid?.endsWith("@g.us") && jidForms(raw) !== "none") {
+      console.log(`[wa] 1:1 message off the allowlist, dropped (forms ${jidForms(raw)})`);
+    }
+    return;
+  }
+  console.log(`[wa] ${(hit.entry.request as { direction: string }).direction} ${hit.contact.name} ${hit.entry.subject} (${upsertType})`);
   await ingest(db, [hit.entry]);
   bumpActive();
   // A message FROM the contact (not our own echo) gets the reply dimension, once its transcript is in (or failed).
@@ -135,6 +172,72 @@ const sender: Sender = {
   },
 };
 
+/**
+ * History the phone hands over (at reconnect, or answering catchUp): every allowlisted message we do not hold yet
+ * lands in bronze (source whatsapp-history) -> silver -> gold. Recovers what live delivery missed.
+ */
+async function handleHistory(messages: WAMessage[], syncType: unknown) {
+  const hits: NonNullable<ReturnType<typeof inboundEntry>>[] = [];
+  for (const m of messages) {
+    const raw = toJson(m);
+    const hit = inboundEntry(raw, { extraJids: await resolvedJids(raw), source: SOURCE_HISTORY });
+    if (hit) hits.push(hit);
+  }
+  if (hits.length === 0) return;
+  const ids = hits.map((h) => h.entry.subject.slice("message:".length));
+  const held = new Set(
+    (await db.select({ id: whatsappMessages.waMessageId }).from(whatsappMessages).where(inArray(whatsappMessages.waMessageId, ids))).map((r) => r.id),
+  );
+  const fresh = hits.filter((h) => !held.has(h.entry.subject.slice("message:".length)));
+  console.log(`[wa] history (type ${String(syncType)}): ${hits.length} allowlisted message(s), ${fresh.length} new`);
+  if (fresh.length === 0) return;
+  await ingest(db, fresh.map((h) => h.entry));
+  const recentIn = fresh.some((h) => {
+    const ts = Number((h.entry.payload as { messageTimestamp?: unknown }).messageTimestamp);
+    return (h.entry.request as { direction: string }).direction === "in" && Date.now() - ts * 1000 < RECENT_MS;
+  });
+  if (recentIn) requestReplies();
+}
+
+let lastCatchUp = 0;
+/**
+ * Asks the phone for the latest messages of every allowlisted chat (WhatsApp « history sync on demand »): the answer
+ * arrives as messaging-history.set and goes through handleHistory. Live delivery can skip this device (the sender's
+ * phone fans out to the devices it knows); this is the backstop, on link, on each idle tick and on an empty message.
+ */
+async function catchUp(reason: string) {
+  if (!sock || !linked || Date.now() - lastCatchUp < CATCH_UP_MIN_GAP_MS) return;
+  lastCatchUp = Date.now();
+  for (const c of allowlist()) {
+    try {
+      await requestChat(c);
+    } catch (err) {
+      console.warn(`[wa] catch-up for ${c.name} failed (${reason}): ${(err as Error).message}`);
+    }
+  }
+}
+
+async function requestChat(c: AllowedContact) {
+  const [last] = await serial(() =>
+    db
+      .select({ waMessageId: goldWhatsappConversation.waMessageId, direction: goldWhatsappConversation.direction, sentAt: goldWhatsappConversation.sentAt })
+      .from(goldWhatsappConversation)
+      .where(eq(goldWhatsappConversation.contact, c.phone))
+      .orderBy(desc(goldWhatsappConversation.sentAt))
+      .limit(1),
+  );
+  if (!last || !sock) return;
+  // The chat as WhatsApp addresses it now: by lid when we know one (chats moved to lids in Nov 2026), else by phone.
+  const lid = c.lids[0] ?? (await sock.signalRepository.lidMapping.getLIDForPN(phoneJid(c.phone)).catch(() => null));
+  const chatJid = lid ? (lid.includes("@") ? lid : `${lid}@lid`) : phoneJid(c.phone);
+  const key = { remoteJid: chatJid, id: last.waMessageId, fromMe: last.direction === "out" };
+  // Two asks: the messages before our latest stored one (the gap since it), and the same anchor at « now », which
+  // the phone reads as « everything before now » when it keys on the time.
+  await sock.fetchMessageHistory(CATCH_UP_COUNT, key, last.sentAt.getTime());
+  await sock.fetchMessageHistory(CATCH_UP_COUNT, key, Date.now());
+  console.log(`[wa] asked the phone for ${c.name}'s latest ${CATCH_UP_COUNT} messages`);
+}
+
 async function tick() {
   const now = Date.now();
   if (linked) {
@@ -151,6 +254,7 @@ async function tick() {
       }
     });
     await serial(() => runHosted(db, ON_IDLE_TICK, "service"));
+    void catchUp("idle tick");
   }
   const due = await nextDueAt(db);
   const base = Date.now() < activeUntil ? ACTIVE_TICK_MS : IDLE_TICK_MS;
@@ -240,6 +344,8 @@ function start() {
         authDirty = false;
         await learnLids(s);
       });
+      // Once linked, recover what live delivery missed while we were away (a minute later: the initial sync first).
+      setTimeout(() => void catchUp("link"), 60_000);
       schedule(1_000);
     }
     if (u.connection === "close") {
@@ -266,8 +372,11 @@ function start() {
       reconnectDelay = Math.min(reconnectDelay * 2, 60_000);
     }
   });
-  s.ev.on("messages.upsert", ({ messages }) => {
-    for (const m of messages) void serial(() => handleMessage(m));
+  s.ev.on("messages.upsert", ({ messages, type }) => {
+    for (const m of messages) void serial(() => handleMessage(m, type));
+  });
+  s.ev.on("messaging-history.set", ({ messages, syncType }) => {
+    void serial(() => handleHistory(messages, syncType));
   });
   s.ev.on("messages.update", (updates) => {
     const entries = updates.map((u) => receiptEntry(toJson(u))).filter((e): e is BronzeEntry => e !== null);
