@@ -44,27 +44,30 @@ afterAll(() => close());
 describe("record_inputs", () => {
   it("refuses a wrong push with the reason, and keeps it in bronze", async () => {
     await expect(push([])).rejects.toThrow(/1 to 50 events/);
-    await expect(push(Array.from({ length: 51 }, () => ({ kind: "info", scope: "general", text: "x" })))).rejects.toThrow(/At most 50/);
-    await expect(push([{ kind: "rumour", scope: "general", text: "x" }])).rejects.toThrow(/events\[0\]\.kind must be one of/);
-    await expect(push([{ kind: "view", scope: "sector", text: "x" }])).rejects.toThrow(/scope must be one of/);
-    await expect(push([{ kind: "view", scope: "ticker", text: "x" }])).rejects.toThrow(/symbol is required/);
-    await expect(push([{ kind: "view", scope: "watchlist", symbol: "CCLD", text: "x" }])).rejects.toThrow(/goes with scope ticker/);
-    await expect(push([{ kind: "view", scope: "general", text: "   " }])).rejects.toThrow(/text is required/);
-    await expect(push([{ kind: "file", scope: "general", text: "figures" }])).rejects.toThrow(/fileName is required/);
-    await expect(push([{ kind: "info", scope: "general", text: "x", saidAt: "yesterday" }])).rejects.toThrow(/ISO date-time/);
-    await expect(push([{ kind: "info", scope: "general", text: "x", answer: "y" }])).rejects.toThrow(/unknown field answer/);
+    await expect(push(Array.from({ length: 51 }, () => ({ author: "thierry", kind: "info", scope: "general", text: "x" })))).rejects.toThrow(/At most 50/);
+    await expect(push([{ author: "thierry", kind: "rumour", scope: "general", text: "x" }])).rejects.toThrow(/events\[0\]\.kind must be one of/);
+    await expect(push([{ author: "thierry", kind: "view", scope: "sector", text: "x" }])).rejects.toThrow(/scope must be one of/);
+    await expect(push([{ author: "thierry", kind: "view", scope: "ticker", text: "x" }])).rejects.toThrow(/symbol is required/);
+    await expect(push([{ author: "thierry", kind: "view", scope: "watchlist", symbol: "CCLD", text: "x" }])).rejects.toThrow(/goes with scope ticker/);
+    await expect(push([{ author: "thierry", kind: "view", scope: "general", text: "   " }])).rejects.toThrow(/text is required/);
+    await expect(push([{ author: "thierry", kind: "file", scope: "general", text: "figures" }])).rejects.toThrow(/fileName is required/);
+    await expect(push([{ author: "thierry", kind: "info", scope: "general", text: "x", saidAt: "yesterday" }])).rejects.toThrow(/ISO date-time/);
+    await expect(push([{ author: "thierry", kind: "info", scope: "general", text: "x", answer: "y" }])).rejects.toThrow(/unknown field answer/);
+    await expect(push([{ kind: "info", scope: "general", text: "x" }])).rejects.toThrow(/events\[0\]\.author must be one of thierry, claude/);
+    await expect(push([{ author: "thierry", kind: "answer", scope: "general", text: "x" }])).rejects.toThrow(/an answer is yours, author claude/);
+    await expect(push([{ author: "claude", kind: "question", scope: "general", text: "x" }])).rejects.toThrow(/a question is his, author thierry/);
     expect(await db.select().from(thierryInputs)).toHaveLength(0);
     const bronze = await db.select().from(fetches).where(eq(fetches.dimension, INPUTS_DIMENSION));
-    expect(bronze).toHaveLength(10);
+    expect(bronze).toHaveLength(13);
     expect(bronze.every((b) => b.source === INPUTS_SOURCE && b.error && b.request.userId === "user_1")).toBe(true);
     expect((await db.select().from(runs).where(eq(runs.dimension, INPUTS_DIMENSION))).every((r) => r.status === "failed")).toBe(true);
   });
 
   const events = [
-    { kind: "question", scope: "ticker", symbol: " ccld ", text: "Why did the margin fall in the first half?", saidAt: "2026-11-20T09:30:20Z" },
-    { kind: "view", scope: "ticker", symbol: "CCLD", text: "I think the market misses the recurring revenue.", saidAt: "2026-11-21T10:00:00Z" },
-    { kind: "file", scope: "ticker", symbol: "ZZZZ", fileName: "model.xlsx", text: "Revenue 2026: 120\nEBITDA 2026: 30", saidAt: "2026-11-19T08:00:00Z" },
-    { kind: "info", scope: "watchlist", text: "I only want small caps under 500M on the list.", saidAt: "2026-11-18T08:00:00Z" },
+    { author: "thierry", kind: "question", scope: "ticker", symbol: " ccld ", text: "Why did the margin fall in the first half?", saidAt: "2026-11-20T09:30:20Z" },
+    { author: "thierry", kind: "view", scope: "ticker", symbol: "CCLD", text: "I think the market misses the recurring revenue.", saidAt: "2026-11-21T10:00:00Z" },
+    { author: "thierry", kind: "file", scope: "ticker", symbol: "ZZZZ", fileName: "model.xlsx", text: "Revenue 2026: 120\nEBITDA 2026: 30", saidAt: "2026-11-19T08:00:00Z" },
+    { author: "thierry", kind: "info", scope: "watchlist", text: "I only want small caps under 500M on the list.", saidAt: "2026-11-18T08:00:00Z" },
   ];
 
   it("saves each event in his words, says which tickers are on his watchlist, and rebuilds gold with the company name", async () => {
@@ -99,7 +102,7 @@ describe("record_inputs", () => {
   });
 
   it("takes two pushes at once (a backfill sent in parallel)", async () => {
-    const one = (text: string) => push([{ kind: "info", scope: "general", text, saidAt: "2026-11-01T08:00:00Z" }]);
+    const one = (text: string) => push([{ author: "thierry", kind: "info", scope: "general", text, saidAt: "2026-11-01T08:00:00Z" }]);
     await Promise.all([one("First parallel note."), one("Second parallel note.")]);
     const gold = await db.select().from(goldThierryInputs);
     expect(gold.filter((g) => g.text.endsWith("parallel note."))).toHaveLength(2);
@@ -110,8 +113,8 @@ describe("record_inputs", () => {
 
   it("defaults saidAt to now", async () => {
     const before = Date.now();
-    await push([{ kind: "info", scope: "portfolio", text: "I trimmed the position last week." }]);
-    const [row] = await listInputs({ kind: "info", limit: 1 });
+    await push([{ author: "thierry", kind: "info", scope: "portfolio", text: "I trimmed the position last week." }]);
+    const [row] = await listInputs({ author: "thierry", kind: "info", limit: 1 });
     expect(row.scope).toBe("portfolio");
     expect(row.saidAt.getTime()).toBeGreaterThanOrEqual(before - 1000);
   });
@@ -119,7 +122,7 @@ describe("record_inputs", () => {
 
 describe("the Inputs page reads", () => {
   it("lists newest first, filters by kind and ticker, counts per kind and opens one input", async () => {
-    expect((await listInputs({ kind: "question" })).map((r) => r.text)).toEqual(["Why did the margin fall in the first half?", "Why did the margin fall in the first half?"]);
+    expect((await listInputs({ author: "thierry", kind: "question" })).map((r) => r.text)).toEqual(["Why did the margin fall in the first half?", "Why did the margin fall in the first half?"]);
     expect(await listInputs({ symbol: "ZZZZ" })).toHaveLength(1);
     expect(await inputCounts()).toEqual({ question: 2, view: 1, file: 1, info: 2 });
     const [first] = await listInputs({ limit: 1 });
@@ -189,8 +192,8 @@ describe("read tools", () => {
 
   it("list_inputs gives his own pushed events, newest first, filtered", async () => {
     const text = (await callResearchTool("list_inputs", { symbol: "CCLD", kind: "view" }))!.text;
-    expect(text).toBe("1 input, newest first (said at | kind | about | his words):\n- 2026-11-21 10:00 UTC | view | CCLD Fakeco Health | I think the market misses the recurring revenue.");
-    expect((await callResearchTool("list_inputs", { kind: "file" }))!.text).toContain("file « model.xlsx » | ZZZZ | Revenue 2026: 120");
+    expect(text).toBe("1 input, newest first (said at | author | kind | about | words):\n- 2026-11-21 10:00 UTC | Thierry | view | CCLD Fakeco Health | I think the market misses the recurring revenue.");
+    expect((await callResearchTool("list_inputs", { author: "thierry", kind: "file" }))!.text).toContain("file « model.xlsx » | ZZZZ | Revenue 2026: 120");
     expect((await callResearchTool("list_inputs", { symbol: "NONE" }))!.text).toBe("No input pushed yet on NONE.");
     await expect(callResearchTool("list_inputs", { limit: 500 })).rejects.toThrow(/1 to 100/);
   });
@@ -210,7 +213,7 @@ describe("the judges read his notes", () => {
     expect(before.text).toContain("- 2026-11-21 view: I think the market misses the recurring revenue.");
     expect(before.text).toContain("- 2026-11-18 info (watchlist): I only want small caps under 500M on the list.");
     expect(before.text).not.toContain("model.xlsx"); // another ticker's file
-    await push([{ kind: "analysis", scope: "ticker", symbol: SYM, text: "At 8x EBITDA the downside is covered by the contracts.", saidAt: "2026-11-23T08:00:00Z" }]);
+    await push([{ author: "thierry", kind: "analysis", scope: "ticker", symbol: SYM, text: "At 8x EBITDA the downside is covered by the contracts.", saidAt: "2026-11-23T08:00:00Z" }]);
     const after = await gatherFacts(db, SYM);
     expect(after.text).toContain("- 2026-11-23 analysis: At 8x EBITDA the downside is covered by the contracts.");
     expect(after.hash).toBe(before.hash);
@@ -222,5 +225,44 @@ describe("the judges read his notes", () => {
     const prompt = judgePrompt({ symbol: SYM, company: "Fakeco Health", about: null, items: [], told: [], views });
     expect(prompt).toContain("The analyst's own views on this company (his words, newest first):\n- 2026-11-23 analysis: At 8x EBITDA");
     expect(judgePrompt({ symbol: SYM, company: "Fakeco Health", about: null, items: [], told: [] })).not.toContain("own views");
+  });
+});
+
+describe("his Claude's answers and his Projects' context (Kevin, call 2026-11-26)", () => {
+  const thread = [
+    { author: "thierry", kind: "question", scope: "ticker", symbol: SYM, text: "Is the contract backlog enough to cover the debt?", project: "Small caps", conversation: "Fakeco debt", saidAt: "2026-10-02T09:00:00Z" },
+    { author: "claude", kind: "answer", scope: "ticker", symbol: SYM, text: "Yes: the backlog is 2.1x the debt due in 2027.", project: "Small caps", conversation: "Fakeco debt", saidAt: "2026-10-02T09:01:00Z" },
+    { author: "thierry", kind: "context", scope: "general", text: "This Project tracks under-covered small caps in Asia and the US.", project: "Small caps", saidAt: "2026-09-01T08:00:00Z" },
+  ];
+
+  it("stores a question, its answer and a Project's context, each with its author, and reads them back apart", async () => {
+    expect((await push(thread))!.text).toMatch(/^Saved 3 inputs/);
+    const [question, answer] = await listInputs({ symbol: SYM, limit: 100 }).then((rows) => [rows.find((r) => r.kind === "question" && r.conversation === "Fakeco debt")!, rows.find((r) => r.kind === "answer")!]);
+    expect([question.author, question.project, question.conversation]).toEqual(["thierry", "Small caps", "Fakeco debt"]);
+    expect([answer.author, answer.text, answer.conversation]).toEqual(["claude", "Yes: the backlog is 2.1x the debt due in 2027.", "Fakeco debt"]);
+    const [context] = await listInputs({ kind: "context" });
+    expect([context.author, context.scope, context.project]).toEqual(["thierry", "general", "Small caps"]);
+    // Re-pushed in a backfill: still 3 rows.
+    await push(thread);
+    expect((await db.select().from(thierryInputs).where(eq(thierryInputs.project, "Small caps")))).toHaveLength(3);
+  });
+
+  it("list_inputs names the author of each line", async () => {
+    const text = (await callResearchTool("list_inputs", { kind: "answer" }))!.text;
+    expect(text).toBe("1 input, newest first (said at | author | kind | about | words):\n- 2026-10-02 09:01 UTC | his Claude | answer | CCLD Fakeco Health, project « Small caps », conversation « Fakeco debt » | Yes: the backlog is 2.1x the debt due in 2027.");
+  });
+
+  it("the analysis prompt shows his Claude's answer apart from his words, and the email judge never takes it as his view", async () => {
+    const { text } = await gatherFacts(db, SYM);
+    expect(text).toContain("- 2026-10-02 question in « Fakeco debt »: Is the contract backlog enough to cover the debt?");
+    expect(text).toContain("What his Claude answered him or summarised about this company (his assistant's words, NOT his view, never a reported figure):\n- 2026-10-02 his Claude's answer in « Fakeco debt »: Yes: the backlog is 2.1x the debt due in 2027.");
+    expect(text).toContain("- 2026-09-01 context (general): This Project tracks under-covered small caps in Asia and the US.");
+    const views = (await viewsOf(db, [SYM])).get(SYM)!;
+    expect(views.some((v) => v.includes("backlog is 2.1x"))).toBe(false);
+  });
+
+  it("the connector says the new rule", () => {
+    expect(INSTRUCTIONS).toMatch(/push your answer too \(kind answer, author claude/);
+    expect(INSTRUCTIONS).toMatch(/every past conversation of his Projects \(his questions AND your answers\)/);
   });
 });

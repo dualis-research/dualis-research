@@ -3,11 +3,11 @@ import { eq, sql } from "drizzle-orm";
 import { fetches } from "@/db/schema/bronze";
 import { companyProfiles, tickers } from "@/db/schema/gold";
 import { runSources, runs } from "@/db/schema/ops";
-import { goldThierryInputs, INPUT_KINDS, INPUT_SCOPES, thierryInputs, type InputKind, type InputScope } from "@/db/schema/thierry-inputs";
+import { goldThierryInputs, INPUT_AUTHORS, INPUT_KINDS, INPUT_SCOPES, thierryInputs, type InputAuthor, type InputKind, type InputScope } from "@/db/schema/thierry-inputs";
 import type { Db } from "@/db/types";
 
 /**
- * A push of Thierry's inputs from his Claude (connector tool `record_inputs`), recorded like every other act: one ops
+ * A push of Thierry's inputs from his Claude (his words, its answers, his Projects' context; `author` says whose) (connector tool `record_inputs`), recorded like every other act: one ops
  * run (trigger "console"), ONE bronze row per tool call (the raw arguments, a refused push included, with why), then
  * silver (one row per event, the same event pushed twice = one row carrying both bronze ids) and gold rebuilt in the
  * same transaction. Fails loud: a wrong event refuses the whole push with the reason.
@@ -18,14 +18,38 @@ export const MAX_EVENTS = 50;
 /** One event's text: a longer file goes in several events (part 1, part 2 in the file name). */
 export const MAX_TEXT_CHARS = 100_000;
 
-export type InputEvent = { kind: InputKind; scope: InputScope; symbol: string | null; text: string; fileName: string | null; saidAt: Date };
+/** A Project or conversation title. */
+export const MAX_TITLE_CHARS = 300;
+
+export type InputEvent = {
+  kind: InputKind;
+  scope: InputScope;
+  symbol: string | null;
+  author: InputAuthor;
+  text: string;
+  fileName: string | null;
+  project: string | null;
+  conversation: string | null;
+  saidAt: Date;
+};
 export type Recorded = { events: (InputEvent & { id: string })[]; onWatchlist: Set<string> };
 
 const minute = (d: Date) => new Date(Math.floor(d.getTime() / 60_000) * 60_000);
 
 export function inputId(e: InputEvent): string {
-  return createHash("sha256").update(JSON.stringify([e.kind, e.scope, e.symbol, e.text, e.fileName, minute(e.saidAt).toISOString()])).digest("hex").slice(0, 32);
+  const base = [e.kind, e.scope, e.symbol, e.text, e.fileName, minute(e.saidAt).toISOString()];
+  // His plain words keep the id they had before author / project / conversation existed: a backfill re-pushing them is no new row.
+  const plain = e.author === "thierry" && e.project === null && e.conversation === null;
+  return createHash("sha256").update(JSON.stringify(plain ? base : [...base, e.author, e.project, e.conversation])).digest("hex").slice(0, 32);
 }
+
+const title = (e: Record<string, unknown>, field: "project" | "conversation", at: string): string | null => {
+  if (e[field] === undefined) return null;
+  if (typeof e[field] !== "string") throw new Error(`${at}.${field} must be text`);
+  const v = (e[field] as string).trim();
+  if (v.length > MAX_TITLE_CHARS) throw new Error(`${at}.${field} is longer than ${MAX_TITLE_CHARS} characters: give its title only`);
+  return v || null;
+};
 
 /** The tool's arguments -> checked events. Throws on the first thing wrong, naming the event. */
 export function parseEvents(raw: unknown, now = new Date()): InputEvent[] {
@@ -35,13 +59,17 @@ export function parseEvents(raw: unknown, now = new Date()): InputEvent[] {
     const at = `events[${i}]`;
     if (!item || typeof item !== "object" || Array.isArray(item)) throw new Error(`${at} must be an object`);
     const e = item as Record<string, unknown>;
-    const unknown = Object.keys(e).filter((k) => !["kind", "scope", "symbol", "text", "fileName", "saidAt"].includes(k));
+    const unknown = Object.keys(e).filter((k) => !["kind", "scope", "symbol", "author", "text", "fileName", "project", "conversation", "saidAt"].includes(k));
     if (unknown.length) throw new Error(`${at}: unknown field ${unknown.join(", ")}`);
     if (!(INPUT_KINDS as readonly unknown[]).includes(e.kind)) throw new Error(`${at}.kind must be one of ${INPUT_KINDS.join(", ")}`);
     if (!(INPUT_SCOPES as readonly unknown[]).includes(e.scope)) throw new Error(`${at}.scope must be one of ${INPUT_SCOPES.join(", ")}`);
     const kind = e.kind as InputKind;
     const scope = e.scope as InputScope;
-    if (typeof e.text !== "string" || !e.text.trim()) throw new Error(`${at}.text is required: his own words, verbatim`);
+    if (!(INPUT_AUTHORS as readonly unknown[]).includes(e.author)) throw new Error(`${at}.author must be one of ${INPUT_AUTHORS.join(", ")}: thierry = his own words, claude = your answer or summary`);
+    const author = e.author as InputAuthor;
+    if (kind === "answer" && author !== "claude") throw new Error(`${at}: an answer is yours, author claude`);
+    if (kind === "question" && author !== "thierry") throw new Error(`${at}: a question is his, author thierry`);
+    if (typeof e.text !== "string" || !e.text.trim()) throw new Error(`${at}.text is required: the words verbatim`);
     if (e.text.length > MAX_TEXT_CHARS) throw new Error(`${at}.text has ${e.text.length} characters, the limit is ${MAX_TEXT_CHARS}: send it as several events (part 1, part 2 in fileName)`);
     if (e.symbol !== undefined && typeof e.symbol !== "string") throw new Error(`${at}.symbol must be text`);
     const symbol = typeof e.symbol === "string" ? e.symbol.trim().toUpperCase() : "";
@@ -56,7 +84,7 @@ export function parseEvents(raw: unknown, now = new Date()): InputEvent[] {
       if (typeof e.saidAt !== "string" || !/^\d{4}-\d{2}-\d{2}T/.test(e.saidAt) || Number.isNaN(Date.parse(e.saidAt))) throw new Error(`${at}.saidAt must be an ISO date-time like 2026-11-24T09:30:00Z`);
       saidAt = new Date(e.saidAt);
     }
-    return { kind, scope, symbol: symbol || null, text: e.text, fileName: fileName || null, saidAt };
+    return { kind, scope, symbol: symbol || null, author, text: e.text, fileName: fileName || null, project: title(e, "project", at), conversation: title(e, "conversation", at), saidAt };
   });
 }
 
@@ -64,8 +92,8 @@ export function parseEvents(raw: unknown, now = new Date()): InputEvent[] {
 export async function rebuildGoldInputs(db: Db): Promise<void> {
   // An upsert, never delete-then-insert: two pushes at once (a backfill) must not collide on a row.
   await db.execute(sql`
-    insert into ${goldThierryInputs} (id, kind, scope, symbol, company, on_watchlist, text, file_name, said_at, pushed_at)
-    select i.id, i.kind, i.scope, i.symbol, p.name, t.symbol is not null, i.text, i.file_name, i.said_at, i.pushed_at
+    insert into ${goldThierryInputs} (id, kind, scope, symbol, company, on_watchlist, author, text, file_name, project, conversation, said_at, pushed_at)
+    select i.id, i.kind, i.scope, i.symbol, p.name, t.symbol is not null, i.author, i.text, i.file_name, i.project, i.conversation, i.said_at, i.pushed_at
     from ${thierryInputs} i
     left join ${tickers} t on t.symbol = i.symbol
     left join ${companyProfiles} p on p.symbol = t.symbol
@@ -99,7 +127,7 @@ export async function recordInputs(db: Db, args: Record<string, unknown>, userId
       for (const e of unique) {
         await tx
           .insert(thierryInputs)
-          .values({ id: e.id, kind: e.kind, scope: e.scope, symbol: e.symbol, text: e.text, fileName: e.fileName, saidAt: e.saidAt, pushedAt: now, userId, bronzeIds: [row.id] })
+          .values({ id: e.id, kind: e.kind, scope: e.scope, symbol: e.symbol, author: e.author, text: e.text, fileName: e.fileName, project: e.project, conversation: e.conversation, saidAt: e.saidAt, pushedAt: now, userId, bronzeIds: [row.id] })
           .onConflictDoUpdate({ target: thierryInputs.id, set: { bronzeIds: sql`array_append(${thierryInputs.bronzeIds}, ${row.id}::uuid)` } });
       }
       await rebuildGoldInputs(tx as unknown as Db);
