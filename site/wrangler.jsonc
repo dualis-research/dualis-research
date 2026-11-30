@@ -13,5 +13,5 @@
   "hyperdrive": [{ "binding": "HYPERDRIVE", "id": "c3b41dfeaac243e5bb668c58394f7c33" }],
   // Next to the database (Hetzner Nuremberg, CLAUDE.md "Database"): every page reads gold tables.
   "placement": { "region": "aws:eu-central-1" }
-  // Runtime secrets (set by .github/workflows/deploy-site.yml): DATABASE_URL (read-only use: gold tables), SITE_PASSWORD (preview gate).
+  // Runtime secrets (set by .github/workflows/deploy-site.yml): DATABASE_URL (read-only use: gold tables).
 }

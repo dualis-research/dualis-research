@@ -1,13 +1,10 @@
-import { NextResponse, type NextRequest } from "next/server";
-import { isAuthorized, NOINDEX } from "./lib/site-gate";
+import { NextResponse } from "next/server";
 
-export function middleware(request: NextRequest) {
-  if (!isAuthorized(request.headers.get("authorization"), process.env.SITE_PASSWORD ?? "")) {
-    return new NextResponse("Private preview", {
-      status: 401,
-      headers: { "WWW-Authenticate": 'Basic realm="Dualis Research preview", charset="UTF-8"', "X-Robots-Tag": NOINDEX },
-    });
-  }
+// The site is public (Kevin 2026-11-30) but never indexed until Thierry gives his final go on the site.
+// Lifting that = delete this file + public/robots.txt + public/_headers.
+const NOINDEX = "noindex, nofollow, noarchive";
+
+export function middleware() {
   const res = NextResponse.next();
   res.headers.set("X-Robots-Tag", NOINDEX);
   return res;
