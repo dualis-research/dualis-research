@@ -8,14 +8,7 @@ devices; another assistant uses one and keeps every chat but ours). Baileys (Typ
 - **Inbound**: every message from an allowlisted chat lands in bronze (`dimension = 'whatsapp'`, subject
   `message:<wa id>`, raw message), its media in bronze (`media:<wa id>`, base64), voice notes transcribed on the box
   CPU by Whisper base (transformers.js + ffmpeg, $0) into bronze (source `whisper`, `transcript:<wa id>`), then silver
-  `whatsapp_messages` (one row per WhatsApp id) and gold `whatsapp_conversation`. A contact matches under every JID form
-  (phone, `@c.us`, lid, `@hosted`, `@hosted.lid`, device suffixes, Baileys' alternates, and a lid Baileys maps to a
-  listed phone). An allowlisted message that arrives EMPTY (the sender's phone did not encrypt it for this device) is a
-  bronze error row `stub:<wa id>` + a warn log, never silent. **Catch-up** (WA-INBOUND-1130: Thierry's messages of
-  Nov 23-30 never reached this device): on link, on each idle tick and on an empty message (5 min apart at most) the
-  service asks the phone for each allowlisted chat's latest 50 messages (history sync on demand); what the phone sends
-  back, and any reconnect history sync, lands as source `whatsapp-history`, one silver row per WhatsApp id.
-  `content-replies` never acts on an answer older than 24 h (a late-recovered « go » stays in the conversation only). Measured on the box: an 8 s note
+  `whatsapp_messages` (one row per WhatsApp id) and gold `whatsapp_conversation`. Measured on the box: an 8 s note
   in ~9 s, ~700 MB while the model is loaded (dropped after 10 idle minutes).
 - **Outbound**: rows of `app.whatsapp_outbox` (contract in the root `CLAUDE.md`). Every message opens with
   `*Dualis Research*`. A recipient off the allowlist is `refused`, nothing sent. Send results land in bronze

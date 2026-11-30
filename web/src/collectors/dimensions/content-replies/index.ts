@@ -21,11 +21,6 @@ const INTENTS = ["approve", "change", "dismiss", "other"] as const;
 type Intent = (typeof INTENTS)[number];
 /** A message that quotes no draft still answers the last draft sent to him within this window. */
 const CONTEXT_HOURS = 3;
-/**
- * An answer older than this is never acted on: a message recovered late from the phone's history (WA-INBOUND-1130)
- * stays recorded in the conversation, but a days-old « go » or « change that » must not publish or rewrite today.
- */
-export const REPLY_MAX_AGE_HOURS = 24;
 
 type Prepared = {
   waMessageId: string;
@@ -101,8 +96,7 @@ export async function pickReplies(db: Db, ctx: SourceContext): Promise<string[]>
     .from(goldWhatsappConversation)
     .where(and(eq(goldWhatsappConversation.contact, phone), eq(goldWhatsappConversation.direction, "in"), isNotNull(goldWhatsappConversation.body)))
     .orderBy(goldWhatsappConversation.sentAt);
-  const oldest = Date.now() - REPLY_MAX_AGE_HOURS * 3600_000;
-  const todo = inbound.filter((m) => !handled.has(m.waMessageId) && m.body!.trim() && m.sentAt.getTime() >= oldest);
+  const todo = inbound.filter((m) => !handled.has(m.waMessageId) && m.body!.trim());
   if (todo.length === 0) return [];
 
   const messages = await db.select().from(content.contentMessages).where(inArray(content.contentMessages.purpose, ["draft", "version"]));
