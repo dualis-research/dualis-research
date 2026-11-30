@@ -3,10 +3,10 @@ import { EdgeReveal } from "./edge-reveal";
 
 /**
  * Three figures for Investment Process, with no words (Kevin 2026-11-18, after Thierry's file of 2026-11-17; the third
- * and the motion, Thierry 2026-11-30). Each plays once as it scrolls into view (`EdgeReveal`); the SVG as written is
+ * and the motion, Thierry 2026-11-30). Each plays as it scrolls into view, then every 10 s (`EdgeReveal`); the SVG as written is
  * the final shape, which a visitor asking for reduced motion sees at once. Shapes only, no data, indigo palette.
  * Dispersion: a small dark dense circle grows, then stops; a paler striped ring grows out of it, then a light grey
- * dotted one out of that. Asymmetry: from nothing, the dense upside above the axis and the pale, shallower downside
+ * dotted one out of that; the dots show on the outer ring only (ring 2 is opaque over them, its stripes on white). Asymmetry: from nothing, the dense upside above the axis and the pale, shallower downside
  * below it grow together. Research web: a hub, then ring after ring of nodes joining the nodes inside them.
  */
 export function DispersionFigure() {
@@ -26,6 +26,7 @@ export function DispersionFigure() {
           <circle cx="270" cy="130" r="120" fill="url(#ef-dots)" />
         </g>
         <g className="ef-ring ef-ring-2">
+          <circle cx="270" cy="130" r="76" fill="#fff" />
           <circle cx="270" cy="130" r="76" fill="var(--brand)" fillOpacity="0.2" />
           <circle cx="270" cy="130" r="76" fill="url(#ef-stripes)" />
         </g>

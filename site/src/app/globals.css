@@ -405,12 +405,6 @@ p {
 .caption.left {
   text-align: left;
 }
-.disclaimer {
-  margin-top: 32px;
-  font-size: 14px;
-  color: var(--muted);
-  font-family: var(--font-sans), system-ui, sans-serif;
-}
 .triple {
   display: grid;
   grid-template-columns: 1fr 2.2fr;
@@ -743,6 +737,10 @@ body:has(.hero) .site-footer {
 }
 
 /* Portal */
+/* The FAQ follows the portal at one section's spacing, not two (Thierry 2026-11-30: the white space read too large). */
+.portal-section {
+  padding-bottom: 0;
+}
 .portal {
   margin-top: 40px;
 }
@@ -958,6 +956,13 @@ sup {
   font-weight: 600;
   font-size: 15px;
   margin-top: 6px;
+}
+/* Under the profile card (Thierry 2026-11-30). */
+.team-note {
+  margin-top: 40px;
+  font-size: clamp(19px, 1.6vw, 22px);
+  line-height: 1.5;
+  color: var(--ink);
 }
 .person-links {
   display: flex;
@@ -1209,75 +1214,6 @@ sup {
 }
 
 /* Latest research: one row per report, cover left, text right (after Altas's news list). */
-.latest {
-  list-style: none;
-  padding: 0;
-  margin: 40px 0 0;
-}
-.latest li {
-  border-top: 1px solid var(--rule);
-}
-.latest li:last-child {
-  border-bottom: 1px solid var(--rule);
-}
-.latest a {
-  display: grid;
-  grid-template-columns: 200px 1fr;
-  gap: clamp(24px, 4vw, 56px);
-  padding: 32px 0;
-  text-decoration: none;
-  color: var(--ink);
-}
-.latest .cover {
-  width: 200px;
-}
-.lt-meta {
-  font-family: var(--font-sans), system-ui, sans-serif;
-  font-size: 13px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--muted);
-}
-.lt-title {
-  margin-top: 14px;
-  font-size: clamp(22px, 2vw, 28px);
-  line-height: 1.25;
-  color: var(--brand);
-}
-.lt-sub {
-  margin-top: 12px;
-  font-size: 17px;
-  max-width: 52ch;
-}
-.lt-foot {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  margin-top: 22px;
-  font-family: var(--font-sans), system-ui, sans-serif;
-  font-size: 14px;
-}
-.lt-tag {
-  border: 1px solid var(--rule);
-  padding: 2px 10px;
-  color: var(--muted);
-}
-.lt-read {
-  margin-left: auto;
-  font-weight: 600;
-  color: var(--brand);
-}
-.latest a:hover .lt-title {
-  text-decoration: underline;
-  text-underline-offset: 4px;
-}
-.head-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-end;
-  gap: 24px;
-  flex-wrap: wrap;
-}
 
 /* Proof: the published record on deep indigo, figures left, chart right (after Pernas's portfolio block). */
 .proof-grid {
@@ -1570,12 +1506,6 @@ sup {
   .portal-preview {
     display: none;
   }
-  .latest a {
-    grid-template-columns: 1fr;
-  }
-  .latest .cover {
-    width: 160px;
-  }
   .portal-list a {
     grid-template-columns: 1fr;
     gap: 4px;
@@ -1665,7 +1595,7 @@ h2 + .lead,
 }
 .pc-idx {
   position: absolute;
-  width: 24px;
+  width: 30px;
   color: var(--brand);
 }
 .pc-idx.red {
@@ -1694,8 +1624,8 @@ h2 + .lead,
   text-align: center;
 }
 .pc-icon {
-  width: 54px;
-  height: 54px;
+  width: 66px;
+  height: 66px;
   margin-bottom: 20px;
   color: var(--brand);
 }
@@ -1736,6 +1666,7 @@ h2 + .lead,
 }
 .carousel-ring {
   position: relative;
+  touch-action: pan-y;
   flex: none;
   width: 940px;
   height: 540px;

@@ -1,14 +1,16 @@
 import type { Metadata } from "next";
-import { CoverStrip, CtaBand, Faq, Formats, LatestResearch, Proof } from "@/components/blocks";
+import { CoverStrip, CtaBand, Faq, Formats, Proof } from "@/components/blocks";
 import { PageBand } from "@/components/page-band";
 import { Portal } from "@/components/portal";
-import { DISCLAIMER, subscribeHref } from "@/lib/model";
+import { subscribeHref } from "@/lib/model";
 import { getPublications, getSubstackUrl } from "@/lib/queries";
 
 export const metadata: Metadata = { title: "Research" };
 
 /**
- * Research: every report on black, the newest three as rows, the published record, the portal, then questions.
+ * Research: the latest research on black (the cover strip), the kinds of research, the published record, the portal,
+ * then questions (Thierry 2026-11-30: no rows of the newest three, no disclaimer line under the portal: the footer
+ * carries it and links the Disclaimer page).
  * Blocks taken from the competitors' best (Altas's list, Pernas's proof and FAQ), never Aurelion's sequence
  * (Kevin 2026-11-06).
  */
@@ -22,25 +24,11 @@ export default async function Research() {
       {posts.length > 0 && (
         <section className="cover-band">
           <div className="wrap cover-band-head">
-            <h2>Every report</h2>
+            <h2>Latest research</h2>
             <p>Point at a cover. Click to read it on Substack.</p>
           </div>
           <div className="wrap">
             <CoverStrip posts={posts} />
-          </div>
-        </section>
-      )}
-
-      {posts.length > 0 && (
-        <section className="section">
-          <div className="wrap">
-            <div className="head-row">
-              <h2 className="h-light">Latest research</h2>
-              <a href="#portal" className="btn btn-outline">
-                All reports
-              </a>
-            </div>
-            <LatestResearch posts={posts} />
           </div>
         </section>
       )}
@@ -54,12 +42,11 @@ export default async function Research() {
 
       <Proof />
 
-      <section className="section" id="portal">
+      <section className="section portal-section" id="portal">
         <div className="wrap">
           <h2 className="h-light">The research portal</h2>
           <p className="sub">Everything published, newest first. Point at a report to see it.</p>
           <Portal posts={posts} />
-          <p className="disclaimer">{DISCLAIMER}</p>
         </div>
       </section>
 
