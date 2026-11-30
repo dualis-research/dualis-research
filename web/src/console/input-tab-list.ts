@@ -6,5 +6,7 @@ export const INPUT_TABS = [
   { value: "analyses", label: "Analyses", kind: "analysis" },
   { value: "info", label: "Info", kind: "info" },
   { value: "files", label: "Files", kind: "file" },
+  { value: "answers", label: "Answers", kind: "answer" },
+  { value: "context", label: "Context", kind: "context" },
 ] as const;
 export type InputTab = (typeof INPUT_TABS)[number]["value"];
