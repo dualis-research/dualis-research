@@ -97,6 +97,8 @@ export function parseDecodedUrl(text: string): string | null {
 }
 
 const timed = (ms = TIMEOUT_MS) => AbortSignal.timeout(ms);
+/** Spacing and one retry wait of the rate-limited hosts (Google News, the reader); 0 in tests. */
+export type Pace = { spacing?: number; retry?: number; readerSpacing?: number; readerRetry?: number };
 
 /**
  * Google News answers 429 after about ten quick calls (live check 2026-11-24): its calls go one at a time, spaced
@@ -222,31 +224,52 @@ async function readUrl(url: string, kind: "news" | "filing", fetchFn: typeof fet
 
 /**
  * KEYPOINTS-FALLBACK-1126: a page we cannot read ourselves (a bot wall answering 403, a page built by script, a refused
- * connection) is asked again through Jina's free reader (r.jina.ai, no key, $0), which renders the page in a browser and
- * hands back its HTML; the same article extraction reads it. Live 2026-11-26: the MarketBeat transcript of OMS Energy's
- * call answered us 403, the reader gave its full text. A page that is gone (404, 410) is not asked again.
+ * connection) is asked again through Jina's free reader (r.jina.ai, no key, $0), which renders the page in a browser.
+ * READER-TEXT-1201: it hands back the page's TEXT (`X-Return-Format: text`), never its HTML: our article extraction
+ * found 0 characters in the HTML of 28 of the 41 pages unread from 2026-11-21 to 12-01 (Yuhua Education's -70.6%
+ * profit on hk.investing.com, the critical email Thierry called « slop »), the same pages as text gave 22 articles.
+ * Keyless = 20 requests a minute (jina.ai rate-limit table): calls go one at a time spaced READER_SPACING_MS, and a
+ * refusal (401, 429: seen on GitHub runners) waits READER_RETRY_MS once. A page that is gone (404, 410) is not asked.
  */
 export const READER_URL = "https://r.jina.ai/";
 const READER_TIMEOUT_MS = 45_000;
+export const READER_SPACING_MS = 3_100;
+export const READER_RETRY_MS = 20_000;
 const worthReader = (m: Miss) => m.httpStatus !== 404 && m.httpStatus !== 410;
-async function readViaReader(url: string, kind: "news" | "filing", fetchFn: typeof fetch): Promise<Read | Miss> {
-  const via = `${READER_URL}${url}`;
+let readerQueue: Promise<unknown> = Promise.resolve();
+function readerCall(fetchFn: typeof fetch, url: string, spacing = READER_SPACING_MS, retry = READER_RETRY_MS): Promise<Response> {
+  const ask = () => fetchFn(url, { headers: { Accept: "text/plain", "X-Return-Format": "text" }, signal: timed(READER_TIMEOUT_MS) });
+  const run = readerQueue.then(async () => {
+    let res = await ask();
+    if (res.status === 401 || res.status === 429) {
+      if (retry > 0) await sleep(retry);
+      res = await ask();
+    }
+    if (spacing > 0) await sleep(spacing);
+    return res;
+  });
+  readerQueue = run.catch(() => undefined);
+  return run;
+}
+async function readViaReader(url: string, fetchFn: typeof fetch, pace: Pace): Promise<Read | Miss> {
   try {
-    const res = await fetchFn(via, { headers: { Accept: "text/html", "X-Return-Format": "html" }, signal: timed(READER_TIMEOUT_MS) });
-    const r = await readResponse(res, via, kind, "reader");
-    return "error" in r ? { ...r, error: `reader: ${r.error.replace(` from ${via}`, "")}` } : { ...r, url };
+    const res = await readerCall(fetchFn, `${READER_URL}${url}`, pace.readerSpacing, pace.readerRetry);
+    if (!res.ok) return { error: `reader: HTTP ${res.status}`, httpStatus: res.status };
+    const text = cleanText(await res.text());
+    if (text.length < MIN_TEXT_CHARS) return { error: `reader: no article text on the page (${text.length} characters: a paywall or a bot check?)`, httpStatus: res.status };
+    return { url, method: "reader", text: text.slice(0, MAX_TEXT_CHARS), httpStatus: res.status };
   } catch (err) {
     return { error: `reader: ${(err as Error).message}`, httpStatus: null };
   }
 }
 
 /** One link: read it ourselves, else through the reader. Every miss is kept for the item's reason. */
-async function readAny(url: string, kind: "news" | "filing", fetchFn: typeof fetch, misses: string[]): Promise<Read | null> {
+async function readAny(url: string, kind: "news" | "filing", fetchFn: typeof fetch, misses: string[], pace: Pace): Promise<Read | null> {
   const direct = await readUrl(url, kind, fetchFn);
   if (!("error" in direct)) return direct;
   misses.push(direct.error);
   if (!worthReader(direct)) return null;
-  const via = await readViaReader(url, kind, fetchFn);
+  const via = await readViaReader(url, fetchFn, pace);
   if (!("error" in via)) return via;
   misses.push(`${via.error} (${url})`);
   return null;
@@ -287,7 +310,7 @@ export type Found = { text: { url: string | null; method: string; text: string; 
  * through the reader; last, the feed's own summary of the article when it is long enough to hold the story. Never the
  * headline. `misses` = why each way failed, in order.
  */
-export async function findText(kind: "news" | "filing", links: string[], summary: string | null, fetchFn: typeof fetch, pace: { spacing?: number; retry?: number } = {}): Promise<Found> {
+export async function findText(kind: "news" | "filing", links: string[], summary: string | null, fetchFn: typeof fetch, pace: Pace = {}): Promise<Found> {
   const misses: string[] = [];
   let resolved: string | null = null;
   for (const link of links) {
@@ -301,7 +324,7 @@ export async function findText(kind: "news" | "filing", links: string[], summary
       }
     }
     resolved = target;
-    const r = await readAny(target, kind, fetchFn, misses);
+    const r = await readAny(target, kind, fetchFn, misses, pace);
     if (r) return { text: r, resolved, misses };
   }
   const feed = summary ? cleanText(summary) : "";
@@ -327,8 +350,8 @@ export const articleSource: Source = {
     const copies = kind === "news" ? await newsCopies(ctx.db!, itemId) : { urls: [], summary: null };
     const links = linksToTry(v?.url ?? null, copies.urls);
     if (links.length === 0 && !copies.summary) return { request, httpStatus: null, error: "the item has no link" };
-    // Tests pace Google at 0 (GOOGLE_PACE=0); production keeps the spacing.
-    const found = await findText(kind, links, copies.summary, ctx.fetch, ctx.env.GOOGLE_PACE === "0" ? { spacing: 0, retry: 0 } : {});
+    // Tests pace Google and the reader at 0 (GOOGLE_PACE=0); production keeps the spacing.
+    const found = await findText(kind, links, copies.summary, ctx.fetch, ctx.env.GOOGLE_PACE === "0" ? { spacing: 0, retry: 0, readerSpacing: 0, readerRetry: 0 } : {});
     Object.assign(request, { resolved: found.resolved, tried: found.misses });
     if (!found.text) return { request, httpStatus: null, error: found.misses.join("; ") || "no text" };
     return { request, httpStatus: found.text.httpStatus, payload: { kind, itemId, url: found.text.url, method: found.text.method, text: found.text.text } satisfies TextPayload };
