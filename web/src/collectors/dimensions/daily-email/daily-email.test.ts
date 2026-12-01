@@ -36,6 +36,7 @@ let prompts: string[];
 let pointCalls: string[];
 let pointsCount: number;
 let pageFetches: string[];
+let judgeCalls: string[];
 
 /** An article page the fake web serves: a nav, a short caption, and two real paragraphs. */
 const articlePage = (title: string) => `<html><body><nav><p>Home Markets Companies World Opinion and much more navigation text here</p></nav>
@@ -50,6 +51,12 @@ const readerRefused = new Set<string>();
 
 /** Fake Claude: an item is material when its title says « results », « price war » or « profit warning » (that one critical); everything else is noise. */
 const complete: Complete = async ({ system, prompt }) => {
+  // PRIMARY-SOURCE-1201: which filing tells the article's story; a « results » filing does.
+  if (/You judge one question/.test(system ?? "")) {
+    judgeCalls.push(prompt);
+    const line = prompt.split("Text:\n")[1].split("\n").find((l) => /results/i.test(l));
+    return { text: JSON.stringify({ verdict: line ? line.split(":")[0] : "none", probability: 0.9, cited_sentence: null, reason: "Same results." }), model: "fake" };
+  }
   if (/key points/.test(system ?? "")) {
     pointCalls.push(prompt);
     return { text: JSON.stringify({ points: ["Sales rose **12%** to $340 million — on tire demand.", "Margins improved by 150 basis points.", "Quarterly dividend of 28 cents paid December 20."].slice(0, pointsCount) }), model: "fake" };
@@ -75,6 +82,11 @@ const web = (async (input: string | URL | Request, init?: RequestInit) => {
   const url = String(input);
   if (url !== MAILER_URL) {
     pageFetches.push(url);
+    if (url.startsWith("https://news.google.com/rss/search?")) {
+      const q = decodeURIComponent(new URL(url).searchParams.get("q") ?? "");
+      if (!/third quarter/.test(q)) return new Response("<rss><channel></channel></rss>", { status: 200 });
+      return new Response(`<rss><channel><item><title>${q.replace(/"/g, "")} - Reuters</title><link>https://news.google.com/rss/articles/SAME</link><source>Reuters</source></item><item><title>${q.replace(/"/g, "")} - AP</title><link>https://news.google.com/rss/articles/OTHER</link><source>AP</source></item></channel></rss>`, { status: 200 });
+    }
     if (url.startsWith("https://news.google.com/rss/articles/")) return new Response('<div jscontroller="aLI87" data-n-a-id="X" data-n-a-ts="1795516417" data-n-a-sg="SIG123"></div>', { status: 200 });
     if (url.startsWith("https://news.google.com/_/DotsSplashUi/data/batchexecute")) {
       const body = decodeURIComponent(String(init!.body));
@@ -123,6 +135,7 @@ beforeEach(async () => {
   pointCalls = [];
   pointsCount = 3;
   pageFetches = [];
+  judgeCalls = [];
   readerRefused.clear();
   await runDimension(db, watchlist, { trigger: "test", ctx: { env: { REPO_ROOT }, fetch: (() => { throw new Error("no network"); }) as unknown as typeof fetch } });
   for (const p of [
@@ -536,9 +549,37 @@ describe("key points (NEWS-KEY-POINTS-1124)", () => {
     expect([texts.get(b)!.status, texts.get(b)!.method, texts.get(b)!.text]).toEqual(["ok", "feed-summary", summary.trim()]);
     const c = [...texts.values()].find((t) => t.itemId !== a && t.itemId !== b)!;
     expect(c.status).toBe("failed");
-    expect(c.why).toBe("HTTP 403 from https://news.test/challenge/c; reader: no article text on the page (21 characters: a paywall or a bot check?) (https://news.test/challenge/c); feed summary too short (18 characters)");
+    expect(c.why).toBe("HTTP 403 from https://news.test/challenge/c; reader: no article text on the page (21 characters: a paywall or a bot check?) (https://news.test/challenge/c); no company filing tells this story; same headline: no other outlet; feed summary too short (18 characters)");
     expect(pointCalls.join("\n")).toContain("quarterly revenue rose 18% to $102 million");
     expect(pointCalls.join("\n")).not.toContain("Too short to tell.");
+  });
+
+  it("an unreadable article is read in the company's own filing of those days, the one Claude says tells its story (PRIMARY-SOURCE-1201)", async () => {
+    const id = await addNews("PAL", "Proficient results beat", ["name"], hoursAgo(5), "https://news.test/challenge/f");
+    await db.insert(newsItems).values({ id, title: "Proficient results beat", titleKey: "palf", url: "https://news.test/challenge/f", urls: ["https://news.test/challenge/f"], urlKeys: [], publishedAt: hoursAgo(5), sources: ["google-news"], bronzeIds: [] });
+    await db.insert(goldFilings).values([
+      { id: crypto.randomUUID(), symbol: "PAL", registry: "sec", filingKey: "k0", form: "4", title: "Statement of changes in beneficial ownership", filedAt: hoursAgo(30), url: "https://sec.test/form4", language: "en", sources: ["sec-edgar"] },
+      { id: crypto.randomUUID(), symbol: "PAL", registry: "sec", filingKey: "k1", form: "8-K", title: "Results of operations", filedAt: hoursAgo(6), url: "https://sec.test/8k", language: "en", sources: ["sec-edgar"] },
+    ]);
+    await runDimension(db, dailyEmailDim, { trigger: "test", ctx: ctx({ DAILY_EMAIL_MODE: "test" }) });
+    const t = (await db.select().from(dailyItemTexts)).find((r) => r.itemId === id)!;
+    expect([t.status, t.method, t.url]).toEqual(["ok", "company-filing", "https://sec.test/8k"]);
+    expect(t.text).toContain("revenue of $102 million");
+    expect(judgeCalls).toHaveLength(1);
+    expect(judgeCalls[0]).toContain("Statement of changes in beneficial ownership");
+    expect(pointCalls.join("\n")).toContain("revenue of $102 million");
+  });
+
+  it("no filing tells the story: the same headline is read at another outlet, never the one that refused us (PRIMARY-SOURCE-1201)", async () => {
+    const id = await addNews("MNRO", "Monro third quarter results beat", ["name"], hoursAgo(5), "https://news.test/challenge/o");
+    await db.insert(newsItems).values({ id, title: "Monro third quarter results beat", titleKey: "mo", url: "https://news.test/challenge/o", urls: ["https://news.test/challenge/o"], urlKeys: [], publisher: "Reuters", publishedAt: hoursAgo(5), sources: ["google-news"], bronzeIds: [] });
+    await runDimension(db, dailyEmailDim, { trigger: "test", ctx: ctx({ DAILY_EMAIL_MODE: "test" }) });
+    const [t] = await db.select().from(dailyItemTexts);
+    expect([t.status, t.method, t.url]).toEqual(["ok", "article", "https://news.test/decoded"]);
+    const search = pageFetches.find((u) => u.startsWith("https://news.google.com/rss/search?"))!;
+    expect(decodeURIComponent(search)).toContain('"Monro third quarter results beat"');
+    expect(pageFetches.filter((u) => u.startsWith("https://news.google.com/rss/articles/SAME"))).toHaveLength(0);
+    expect(pageFetches.filter((u) => u.startsWith("https://news.google.com/rss/articles/OTHER"))).toHaveLength(1);
   });
 
   it("publisher links are tried before Google News ones (each costs two rate-limited calls)", () => {
