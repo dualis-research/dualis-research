@@ -1,11 +1,16 @@
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, lte } from "drizzle-orm";
 import { dailyItemTexts, dailyItemVerdicts } from "@/db/schema/daily-email";
 import { documentPages } from "@/db/schema/documents";
+import { filings as goldFilings } from "@/db/schema/gold";
 import { newsItems } from "@/db/schema/news";
 import type { BronzeFetch } from "@/db/schema/bronze";
 import type { Db } from "@/db/types";
 import type { FetchOutcome, Source, SourceContext } from "../../types";
+import { judge } from "@/llm/judge";
+import type { Complete } from "@/llm/complete";
 import { cleanText, decodeEntities, htmlToText } from "../filing-documents/text";
+import { googleEdition, parseRss } from "../news/parse";
+import { marketOf } from "../watchlist/parse";
 
 /**
  * The TEXT of a material item (NEWS-KEY-POINTS-1124, Kevin: « Key summary en 3 bullet points de la news dans le mail »):
@@ -108,7 +113,7 @@ export const GOOGLE_SPACING_MS = 1_500;
 export const GOOGLE_RETRY_MS = 8_000;
 let googleQueue: Promise<unknown> = Promise.resolve();
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-function googleCall(fetchFn: typeof fetch, url: string, init: RequestInit, spacing = GOOGLE_SPACING_MS, retry = GOOGLE_RETRY_MS): Promise<Response> {
+export function googleCall(fetchFn: typeof fetch, url: string, init: RequestInit, spacing = GOOGLE_SPACING_MS, retry = GOOGLE_RETRY_MS): Promise<Response> {
   const run = googleQueue.then(async () => {
     let res = await fetchFn(url, { ...init, signal: timed() });
     if ((res.status === 429 || res.status === 503) && retry > 0) {
@@ -284,10 +289,64 @@ async function storedFilingText(db: Db, filingId: string): Promise<string | null
 }
 
 /** Every link the sources gave for a news item (silver.news_items.urls) and its longest feed summary, else nothing. */
-async function newsCopies(db: Db, itemId: string): Promise<{ urls: string[]; summary: string | null }> {
-  if (!/^[0-9a-f-]{36}$/i.test(itemId)) return { urls: [], summary: null };
-  const [row] = await db.select({ urls: newsItems.urls, summary: newsItems.summary }).from(newsItems).where(eq(newsItems.id, itemId));
-  return { urls: row?.urls ?? [], summary: row?.summary ?? null };
+type Copies = { urls: string[]; summary: string | null; title: string | null; publisher: string | null; at: Date | null };
+async function newsCopies(db: Db, itemId: string): Promise<Copies> {
+  const none: Copies = { urls: [], summary: null, title: null, publisher: null, at: null };
+  if (!/^[0-9a-f-]{36}$/i.test(itemId)) return none;
+  const [row] = await db
+    .select({ urls: newsItems.urls, summary: newsItems.summary, title: newsItems.title, publisher: newsItems.publisher, at: newsItems.publishedAt, seen: newsItems.firstSeenAt })
+    .from(newsItems)
+    .where(eq(newsItems.id, itemId));
+  return row ? { urls: row.urls, summary: row.summary, title: row.title, publisher: row.publisher, at: row.at ?? row.seen } : none;
+}
+
+/**
+ * PRIMARY-SOURCE-1201 (Kevin: « comment obtenir un 100% », then « Yes »): a news article nobody can read (paywall, bot
+ * wall, a Google link Google will not resolve) is read at its source instead. First the company's OWN document of
+ * those days: Yuhua Education filed its annual results at HKEX at 12:30 on 2026-11-30, the article Thierry got
+ * without key points (hk.investing.com, 403) came at 12:35. Which filing tells the same story is Claude's call, judged
+ * once per item (`same-story-filing@v1`), never a rule on the form; none = none. Then the same headline at another
+ * outlet (Google News search of the title in quotes, its own language's edition). Last, the feed's own summary.
+ */
+export const FILING_BEFORE_MS = 3 * 24 * 3_600_000;
+export const FILING_AFTER_MS = 24 * 3_600_000;
+export const MAX_FILINGS_ASKED = 15;
+export const MAX_OTHER_OUTLETS = 3;
+
+async function sameStoryFiling(db: Db, symbol: string, itemId: string, headline: string, at: Date, complete: Complete): Promise<{ id: string; url: string | null; title: string } | null> {
+  const candidates = await db
+    .select({ id: goldFilings.id, url: goldFilings.url, title: goldFilings.title, form: goldFilings.form, filedAt: goldFilings.filedAt })
+    .from(goldFilings)
+    .where(and(eq(goldFilings.symbol, symbol), gte(goldFilings.filedAt, new Date(at.getTime() - FILING_BEFORE_MS)), lte(goldFilings.filedAt, new Date(at.getTime() + FILING_AFTER_MS))))
+    .orderBy(desc(goldFilings.filedAt))
+    .limit(MAX_FILINGS_ASKED);
+  if (candidates.length === 0) return null;
+  const j = await judge(
+    db,
+    {
+      subjectKind: "news-item",
+      subjectId: itemId,
+      questionKey: `same-story-filing@v1:${symbol}`,
+      question: `A news article we cannot open has this headline: « ${headline} » (${at.toISOString()}). Which of the company's own filings listed below reports the facts this article is about (the document the article was written from)? Answer its id, or none when no filing tells that story.`,
+      input: candidates.map((c) => `${c.id}: ${c.filedAt.toISOString()} ${c.form ? `[${c.form}] ` : ""}${c.title}`).join("\n"),
+      choices: [...candidates.map((c) => c.id), "none"],
+    },
+    complete,
+  );
+  const pick = candidates.find((c) => c.id === j.verdict);
+  return pick ? { id: pick.id, url: pick.url, title: pick.title } : null;
+}
+
+/** The same headline at other outlets: Google News search of the exact title, other publishers first, a few links. */
+async function otherOutlets(title: string, symbol: string, publisher: string | null, tried: string[], fetchFn: typeof fetch, pace: Pace): Promise<string[]> {
+  const url = `https://news.google.com/rss/search?q=${encodeURIComponent(`"${title}"`)}&${googleEdition(title, marketOf(symbol))}`;
+  const res = await googleCall(fetchFn, url, { headers: PAGE_HEADERS }, pace.spacing, pace.retry);
+  if (!res.ok) throw new Error(`same headline search: HTTP ${res.status}`);
+  const seen = new Set(tried);
+  return parseRss(await res.text())
+    .filter((i) => i.link && !seen.has(i.link) && (!publisher || i.source !== publisher))
+    .slice(0, MAX_OTHER_OUTLETS)
+    .map((i) => i.link);
 }
 
 /**
@@ -347,13 +406,46 @@ export const articleSource: Source = {
       const stored = await storedFilingText(ctx.db!, itemId);
       if (stored) return { request, httpStatus: null, payload: { kind, itemId, url: v?.url ?? null, method: "stored-document", text: stored } satisfies TextPayload };
     }
-    const copies = kind === "news" ? await newsCopies(ctx.db!, itemId) : { urls: [], summary: null };
+    const copies: Copies = kind === "news" ? await newsCopies(ctx.db!, itemId) : { urls: [], summary: null, title: null, publisher: null, at: null };
     const links = linksToTry(v?.url ?? null, copies.urls);
     if (links.length === 0 && !copies.summary) return { request, httpStatus: null, error: "the item has no link" };
     // Tests pace Google and the reader at 0 (GOOGLE_PACE=0); production keeps the spacing.
-    const found = await findText(kind, links, copies.summary, ctx.fetch, ctx.env.GOOGLE_PACE === "0" ? { spacing: 0, retry: 0, readerSpacing: 0, readerRetry: 0 } : {});
-    Object.assign(request, { resolved: found.resolved, tried: found.misses });
-    if (!found.text) return { request, httpStatus: null, error: found.misses.join("; ") || "no text" };
+    const pace: Pace = ctx.env.GOOGLE_PACE === "0" ? { spacing: 0, retry: 0, readerSpacing: 0, readerRetry: 0 } : {};
+    let found = await findText(kind, links, null, ctx.fetch, pace);
+    const misses = [...found.misses];
+    // PRIMARY-SOURCE-1201: the company's own document of those days, then the same headline elsewhere, then the feed summary.
+    if (!found.text && kind === "news" && copies.title && copies.at) {
+      if (!ctx.complete) throw new Error("the article step needs the LLM to match a filing");
+      const filing = await sameStoryFiling(ctx.db!, symbol, itemId, copies.title, copies.at, ctx.complete);
+      if (filing) {
+        const stored = await storedFilingText(ctx.db!, filing.id);
+        if (stored) found = { text: { url: filing.url, method: "company-filing", text: stored, httpStatus: null }, resolved: filing.url, misses };
+        else if (filing.url) {
+          const r = await readAny(filing.url, "filing", ctx.fetch, misses, pace);
+          if (r) found = { text: { ...r, method: "company-filing" }, resolved: filing.url, misses };
+        } else misses.push(`company filing ${filing.title}: no link`);
+      } else misses.push("no company filing tells this story");
+      if (!found.text) {
+        try {
+          const others = await otherOutlets(copies.title, symbol, copies.publisher, links, ctx.fetch, pace);
+          if (others.length === 0) misses.push("same headline: no other outlet");
+          else {
+            const elsewhere = await findText(kind, others, null, ctx.fetch, pace);
+            misses.push(...elsewhere.misses);
+            if (elsewhere.text) found = { text: elsewhere.text, resolved: elsewhere.resolved, misses };
+          }
+        } catch (err) {
+          misses.push((err as Error).message);
+        }
+      }
+    }
+    if (!found.text) {
+      const feed = await findText(kind, [], copies.summary, ctx.fetch, pace);
+      misses.push(...feed.misses);
+      if (feed.text) found = { text: { ...feed.text, url: links[0] ?? null }, resolved: found.resolved, misses };
+    }
+    Object.assign(request, { resolved: found.resolved, tried: misses });
+    if (!found.text) return { request, httpStatus: null, error: misses.join("; ") || "no text" };
     return { request, httpStatus: found.text.httpStatus, payload: { kind, itemId, url: found.text.url, method: found.text.method, text: found.text.text } satisfies TextPayload };
   },
 };
