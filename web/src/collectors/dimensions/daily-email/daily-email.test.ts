@@ -43,6 +43,10 @@ const articlePage = (title: string) => `<html><body><nav><p>Home Markets Compani
 <p>Chief executive Mike Broderick said margins improved by 150 basis points and the company raised its full year outlook for comparable store sales.</p>
 <p>The company will pay a quarterly dividend of 28 cents a share on December 20 to holders of record on December 6, it said in a statement.</p></article>
 <footer><p>Copyright 2026 News Test. All rights reserved. Terms of use and privacy policy apply here.</p></footer></body></html>`;
+/** The same article as the reader hands it back: the page's text, menus included. */
+const articleText = (title: string) => articlePage(title).replace(/<[^>]+>/g, "\n").replace(/\n+/g, "\n");
+/** Pages the fake reader refused once (401), to prove the second ask. */
+const readerRefused = new Set<string>();
 
 /** Fake Claude: an item is material when its title says « results », « price war » or « profit warning » (that one critical); everything else is noise. */
 const complete: Complete = async ({ system, prompt }) => {
@@ -77,15 +81,20 @@ const web = (async (input: string | URL | Request, init?: RequestInit) => {
       if (!body.includes('"Fbv4je"')) return new Response(")]}'\n[]", { status: 400 });
       return new Response(`)]}'\n\n${JSON.stringify([["wrb.fr", "Fbv4je", JSON.stringify(["garturlres", "https://news.test/decoded", 1]), null, null, null, "generic"]])}\n`, { status: 200 });
     }
-    // The free reader renders a walled page (KEYPOINTS-FALLBACK-1126); a bot challenge stays a challenge.
+    // The free reader renders a walled page and hands back its TEXT (KEYPOINTS-FALLBACK-1126, READER-TEXT-1201); a bot
+    // challenge stays a challenge; a busy reader (401) answers on the second ask.
     if (url.startsWith("https://r.jina.ai/")) {
-      expect((init!.headers as Record<string, string>)["X-Return-Format"]).toBe("html");
+      expect((init!.headers as Record<string, string>)["X-Return-Format"]).toBe("text");
       const inner = url.slice("https://r.jina.ai/".length);
-      if (/walled|netfail/.test(inner)) return new Response(`<form id="form1">${articlePage("Monro")}</form>`, { status: 200, headers: { "content-type": "text/html" } });
-      return new Response("<html><body><h1>Checking your browser</h1></body></html>", { status: 200, headers: { "content-type": "text/html" } });
+      if (/busy/.test(inner) && !readerRefused.has(inner)) {
+        readerRefused.add(inner);
+        return new Response("rate limited", { status: 401 });
+      }
+      if (/walled|netfail|busy/.test(inner)) return new Response(articleText("Monro"), { status: 200, headers: { "content-type": "text/plain" } });
+      return new Response("Checking your browser", { status: 200, headers: { "content-type": "text/plain" } });
     }
     if (url.startsWith("https://news.test/broken")) return new Response("gone", { status: 404 });
-    if (url.startsWith("https://news.test/walled")) return new Response("Forbidden", { status: 403 });
+    if (url.startsWith("https://news.test/walled") || url.startsWith("https://news.test/busy")) return new Response("Forbidden", { status: 403 });
     if (url.startsWith("https://news.test/challenge")) return new Response("Forbidden", { status: 403 });
     if (url.startsWith("https://news.test/netfail")) throw new TypeError("fetch failed", { cause: { code: "UND_ERR_HEADERS_OVERFLOW" } });
     if (url.startsWith("https://news.test/")) return new Response(articlePage("Monro"), { status: 200, headers: { "content-type": "text/html" } });
@@ -114,6 +123,7 @@ beforeEach(async () => {
   pointCalls = [];
   pointsCount = 3;
   pageFetches = [];
+  readerRefused.clear();
   await runDimension(db, watchlist, { trigger: "test", ctx: { env: { REPO_ROOT }, fetch: (() => { throw new Error("no network"); }) as unknown as typeof fetch } });
   for (const p of [
     { symbol: "MNRO", name: "Monro, Inc.", description: "Auto service and tire shops.", logoUrl: "https://logos.test/MNRO.png" },
@@ -492,6 +502,15 @@ describe("key points (NEWS-KEY-POINTS-1124)", () => {
     expect(tried.sort()).toEqual(["HTTP 403 from https://news.test/walled", "fetch failed (UND_ERR_HEADERS_OVERFLOW) from https://news.test/netfail"]);
   });
 
+  it("a reader refusal (401: its keyless rate limit) is asked again once (READER-TEXT-1201)", async () => {
+    await addNews("MNRO", "Monro third quarter results beat", ["name"], hoursAgo(5), "https://news.test/busy");
+    await runDimension(db, dailyEmailDim, { trigger: "test", ctx: ctx({ DAILY_EMAIL_MODE: "test" }) });
+    const texts = await db.select().from(dailyItemTexts);
+    expect(texts.map((t) => [t.status, t.method, t.url])).toEqual([["ok", "reader", "https://news.test/busy"]]);
+    expect(pageFetches.filter((u) => u === "https://r.jina.ai/https://news.test/busy")).toHaveLength(2);
+    expect(pointCalls.join("\n")).toContain("third quarter sales rose 12% to $340 million");
+  });
+
   it("the critical email carries its key points when the text is readable only through the reader: every way is tried before it leaves", async () => {
     await addNews("MNRO", "Monro issues a profit warning", ["name"], hoursAgo(1), "https://news.test/walled");
     await runDimension(db, newsAlertDim, { trigger: "test", ctx: ctx() });
@@ -517,7 +536,7 @@ describe("key points (NEWS-KEY-POINTS-1124)", () => {
     expect([texts.get(b)!.status, texts.get(b)!.method, texts.get(b)!.text]).toEqual(["ok", "feed-summary", summary.trim()]);
     const c = [...texts.values()].find((t) => t.itemId !== a && t.itemId !== b)!;
     expect(c.status).toBe("failed");
-    expect(c.why).toBe("HTTP 403 from https://news.test/challenge/c; reader: no article text on the page (0 characters: a paywall or a page built by script?) (https://news.test/challenge/c); feed summary too short (18 characters)");
+    expect(c.why).toBe("HTTP 403 from https://news.test/challenge/c; reader: no article text on the page (21 characters: a paywall or a bot check?) (https://news.test/challenge/c); feed summary too short (18 characters)");
     expect(pointCalls.join("\n")).toContain("quarterly revenue rose 18% to $102 million");
     expect(pointCalls.join("\n")).not.toContain("Too short to tell.");
   });
