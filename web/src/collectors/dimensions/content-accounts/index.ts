@@ -2,6 +2,7 @@ import { eq, notInArray } from "drizzle-orm";
 import type { BronzeFetch } from "@/db/schema/bronze";
 import * as content from "@/db/schema/content";
 import type { Db } from "@/db/types";
+import { movedHandle, movedUrl } from "@/content/substack-moves";
 import { readPrivateFile } from "@/private/files";
 import { getText } from "../../http";
 import type { Dimension, PromoteResult, Source } from "../../types";
@@ -29,7 +30,8 @@ export function parseAccounts(payload: unknown): AccountRow[] {
     if (!CHANNELS.includes(a.channel)) throw new Error(`${FILE} #${i}: channel "${a.channel}" is not one of ${CHANNELS.join(", ")}`);
     if (!OWNERS.includes(a.owner)) throw new Error(`${FILE} #${i}: owner "${a.owner}" is not one of ${OWNERS.join(", ")}`);
     if (!a.name || !a.handle || !/^https?:\/\//.test(a.url ?? "")) throw new Error(`${FILE} #${i}: name, handle and an http(s) url are required`);
-    return { ...a, samples: a.samples ?? [] };
+    // A Substack that moved (substack-moves.ts) is read at its new address, whatever the file still says.
+    return a.channel === "substack" ? { ...a, url: movedUrl(a.url), handle: movedHandle(a.handle), samples: a.samples ?? [] } : { ...a, samples: a.samples ?? [] };
   });
 }
 

@@ -3,7 +3,7 @@ import { categoryLabel, constellation, formatDate, formatMonth, seeded, shelf, s
 
 describe("links and dates", () => {
   it("builds the Substack subscribe link, or none until it is set", () => {
-    expect(subscribeHref("https://analysisparalysis888.substack.com/")).toBe("https://analysisparalysis888.substack.com/subscribe");
+    expect(subscribeHref("https://dualisresearch.substack.com/")).toBe("https://dualisresearch.substack.com/subscribe");
     expect(subscribeHref(null)).toBeNull();
   });
   it("prints dates", () => {
@@ -52,7 +52,7 @@ describe("covers and constellations", () => {
 describe("report summaries (lib/summaries.ts)", () => {
   it("are keyed by a Substack slug and carry no dash", async () => {
     const { SUMMARIES, slugOf } = await import("./summaries");
-    expect(slugOf("https://analysisparalysis888.substack.com/p/why-we-like-miraial/")).toBe("why-we-like-miraial");
+    expect(slugOf("https://dualisresearch.substack.com/p/why-we-like-miraial/")).toBe("why-we-like-miraial");
     for (const [slug, text] of Object.entries(SUMMARIES)) {
       expect(slug).toMatch(/^[a-z0-9-]+$/);
       expect(text).not.toMatch(/[—–]/);

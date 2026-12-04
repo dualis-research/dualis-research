@@ -519,6 +519,13 @@
       "when": 1796062508613,
       "tag": "0073_inputs-answers",
       "breakpoints": true
+    },
+    {
+      "idx": 74,
+      "version": "7",
+      "when": 1796397200198,
+      "tag": "0074_substack-moved",
+      "breakpoints": true
     }
   ]
 }

@@ -1,6 +1,7 @@
 import { cache } from "react";
 import { getSql } from "./db";
 import type { ResearchCategory } from "./model";
+import { currentSubstackUrl } from "./substack";
 import { slugOf, SUMMARIES } from "./summaries";
 
 /** One piece Thierry PUBLISHED on his Substack (gold.content_library, his own publications, articles only). */
@@ -35,7 +36,7 @@ export const getPublications = cache(async (): Promise<Publication[]> => {
     order by published_at desc nulls last, title`;
   return rows.map((r) => ({
     id: String(r.id),
-    url: String(r.url),
+    url: currentSubstackUrl(String(r.url)),
     title: String(r.title),
     subtitle: (r.subtitle as string | null) || null,
     summary: SUMMARIES[slugOf(String(r.url))] ?? ((r.short_summary as string | null) || (r.subtitle as string | null) || null),
@@ -52,5 +53,5 @@ export const getPublications = cache(async (): Promise<Publication[]> => {
 /** Thierry's Substack, as he set it in the console (Content > Channels). Null until he sets it. */
 export const getSubstackUrl = cache(async (): Promise<string | null> => {
   const rows = await getSql()`select url from gold.content_channels where kind = 'substack'`;
-  return rows.length ? String(rows[0].url) : null;
+  return rows.length ? currentSubstackUrl(String(rows[0].url)) : null;
 });

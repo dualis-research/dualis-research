@@ -90,12 +90,12 @@ describe("content-ideas dimension", () => {
   it("reads the publication history so it does not repeat a recent post", async () => {
     // His own Substack post (silver, from the feed); a reference publication's post is not ours.
     await db.insert(content.contentPublications).values([
-      { host: "analysisparalysis888.substack.com", name: "Analysis Paralysis", kind: "own", sources: ["rss"], bronzeIds: [] },
+      { host: "dualisresearch.substack.com", name: "Analysis Paralysis", kind: "own", sources: ["rss"], bronzeIds: [] },
       { host: "www.citriniresearch.com", name: "Citrini", kind: "reference", sources: ["rss"], bronzeIds: [] },
     ]);
     const post = { format: "substack-article" as const, topics: [], tickers: ["CCLD"], tickersBySource: {}, sources: ["rss"], bronzeIds: [], publishedAt: new Date(Date.now() - 2 * 86400_000) };
     await db.insert(content.contentPosts).values([
-      { ...post, urlKey: "a", url: "https://analysisparalysis888.substack.com/p/a", publicationHost: "analysisparalysis888.substack.com", title: "CareCloud: the client nobody counted" },
+      { ...post, urlKey: "a", url: "https://dualisresearch.substack.com/p/a", publicationHost: "dualisresearch.substack.com", title: "CareCloud: the client nobody counted" },
       { ...post, urlKey: "b", url: "https://www.citriniresearch.com/p/b", publicationHost: "www.citriniresearch.com", title: "Citrini on AI" },
     ]);
     const complete = fakeComplete();

@@ -5,6 +5,7 @@ import type { BronzeFetch } from "@/db/schema/bronze";
 import { type PositionCite, type PositionProvenance, portfolioPositions } from "@/db/schema/portfolio";
 import * as silver from "@/db/schema/silver";
 import type { Db } from "@/db/types";
+import { movedUrl } from "@/content/substack-moves";
 import { readPrivateFile } from "@/private/files";
 import type { Dimension, PromoteResult, Source } from "../../types";
 
@@ -63,7 +64,9 @@ export function assertionsOf(f: BronzeFetch): Assertion[] {
   const entry = (f.payload ?? {}) as Partial<Record<PositionField, FileEntry>>;
   return Object.entries(entry).flatMap(([field, e]) => {
     if (!e) return [];
-    const { value, ...cite } = e;
+    const { value, ...rest } = e;
+    // The post moved with his Substack (substack-moves.ts): cite it where it lives now.
+    const cite = typeof rest.post === "string" ? { ...rest, post: movedUrl(rest.post) } : rest;
     return [
       { source: SUBSTACK_SOURCE, field, value, bronzeId: f.id },
       { source: SUBSTACK_SOURCE, field: CITE(field), value: cite, bronzeId: f.id },

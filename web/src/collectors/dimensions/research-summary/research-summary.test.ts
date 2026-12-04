@@ -8,7 +8,7 @@ import { runDimension } from "../../runner";
 import type { SourceContext } from "../../types";
 import { cleanSummary, researchSummary, SUMMARY_LIMIT } from ".";
 
-const OWN = "analysisparalysis888.substack.com";
+const OWN = "dualisresearch.substack.com";
 const LONG = "Miraial makes the carriers that move silicon wafers between fabs, and the market still prices it as a cyclical wafer box maker with no growth ahead of it.";
 const SHORT = "A quick update on our open ideas.";
 
