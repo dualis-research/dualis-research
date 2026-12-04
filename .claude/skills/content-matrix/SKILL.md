@@ -24,7 +24,7 @@ One post = the channel x tone skill (its format section) + the angle skill of th
 - No contrast template (« X, not Y », « not X but Y »): state the one fact.
 - Never write the disclaimer: « Not investment advice. » is added after the writer.
 - Never a person's private data, never Thierry's name or handle on a sandbox account.
-- The Sandbox accounts are marketing partners of Dualis Research, never Dualis itself (Thierry 2026-11-12): their bio says « Partnered with Dualis Research. ». A post built on a Dualis signal names its source in its last line, « Source: Dualis Research »; a Substack Note or Article links it to analysisparalysis888.substack.com, an X post carries no link (the bio does).
+- The Sandbox accounts are marketing partners of Dualis Research, never Dualis itself (Thierry 2026-11-12): their bio says « Partnered with Dualis Research. ». A post built on a Dualis signal names its source in its last line, « Source: Dualis Research »; a Substack Note or Article links it to dualisresearch.substack.com, an X post carries no link (the bio does).
 
 ## The picture (every post carries one, Kevin 2026-11-11)
 Every post of the answer carries its `image`, Article included: a post without one is not drawn. Each tone skill's **Image** section decides its look; the code only draws. A reader who sees ONLY the picture gets, in five seconds: which company, what is measured, over which period, and the post's conclusion.

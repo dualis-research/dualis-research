@@ -138,17 +138,19 @@ describe("content-posts dimension", () => {
   it("reads every Substack account we write for (the accounts file), tagged as ours, with a voice excerpt", async () => {
     await runDimension(db, contentAccounts, { trigger: "test", ctx: { env: { REPO_ROOT }, fetch: fakeFetch() } });
     const [channel] = await db.select().from(content.goldContentChannels).where(eq(content.goldContentChannels.kind, "substack"));
-    expect(channel.url).toBe("https://analysisparalysis888.substack.com");
+    expect(channel.url).toBe("https://dualisresearch.substack.com");
     await runDimension(db, contentPosts, { trigger: "test", ctx: ctx() });
     const pubs = await db.select().from(content.goldContentPublications);
-    expect(pubs.find((p) => p.host === "analysisparalysis888.substack.com")?.kind).toBe("own");
+    expect(pubs.find((p) => p.host === "dualisresearch.substack.com")?.kind).toBe("own");
     const boot = (await db.select().from(content.contentPosts)).find((p) => p.title === "Why BOOT is cheap")!;
     expect(boot.excerpt).toContain("Boot Barn");
     // Thierry's own *.substack.com: read through a gateway, only his publication's posts kept, RSS not tried.
-    const own = (await db.select().from(content.contentPosts)).filter((p) => p.publicationHost === "analysisparalysis888.substack.com");
+    const own = (await db.select().from(content.contentPosts)).filter((p) => p.publicationHost === "dualisresearch.substack.com");
     expect(own.map((p) => p.title)).toEqual(["Up 45% YTD"]);
     expect(own[0].sources).toEqual(["substack-archive"]);
-    const ownFetches = (await db.select().from(fetches)).filter((f) => f.subject === "analysisparalysis888.substack.com");
+    // The accounts file and the answer still name the old address (moved 2026-12): read and stored at the new one.
+    expect(own[0].url).toBe("https://dualisresearch.substack.com/p/own/");
+    const ownFetches = (await db.select().from(fetches)).filter((f) => f.subject === "dualisresearch.substack.com");
     expect(ownFetches.map((f) => f.source)).toEqual(["substack-archive"]);
     expect(String((ownFetches[0].request as { url: string }).url)).not.toContain("substack.com/api");
     // Each own article is filed ONCE on the research portal (reference posts never judged), the verdict in gold.

@@ -9,7 +9,7 @@ import { runDimension } from "../../runner";
 import type { SourceContext } from "../../types";
 import { coverPhotos, creditLine, displayUrl, openverseUrl, parseQueries } from ".";
 
-const OWN = "analysisparalysis888.substack.com";
+const OWN = "dualisresearch.substack.com";
 const WAFER = "https://upload.wikimedia.org/wikipedia/commons/a/ab/Silicon_wafer.jpg";
 
 const result = (id: string, title: string, url: string, width = 4000) => ({

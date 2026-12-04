@@ -1,3 +1,4 @@
+import { movedUrl } from "@/content/substack-moves";
 /**
  * Pure parsers for the two free Substack sources, so promotion and tests share them.
  * Both turn one raw answer into PostObservations: what ONE source says about each post.
@@ -27,7 +28,7 @@ export type FeedMeta = { name: string | null; description: string | null };
 
 /** Canonical form of a post URL: no scheme, no www, no query, no fragment, no trailing slash, lower case. */
 export function urlKey(url: string): string {
-  const u = new URL(url);
+  const u = new URL(movedUrl(url));
   const host = u.hostname.toLowerCase().replace(/^www\./, "");
   return `${host}${u.pathname.replace(/\/+$/, "")}`.toLowerCase();
 }
@@ -94,7 +95,7 @@ export function parseRss(xml: string): { meta: FeedMeta; posts: PostObservation[
     const content = tag(item, "content:encoded") ?? "";
     const enclosure = item.match(/<enclosure[^>]*url="([^"]+)"/i)?.[1] ?? null;
     posts.push({
-      url: link,
+      url: movedUrl(link),
       urlKey: urlKey(link),
       format: "substack-article",
       title: stripHtml(title),
@@ -137,7 +138,7 @@ export function parseArchive(payload: unknown): PostObservation[] {
     if (!url || !title) continue;
     const subtitle = blank(p.subtitle) ?? blank(p.description);
     posts.push({
-      url,
+      url: movedUrl(url),
       urlKey: urlKey(url),
       format: "substack-article",
       title,

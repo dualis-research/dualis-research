@@ -3,6 +3,7 @@ import { fetches, type BronzeFetch } from "@/db/schema/bronze";
 import * as content from "@/db/schema/content";
 import * as gold from "@/db/schema/gold";
 import type { Db } from "@/db/types";
+import { movedHost } from "@/content/substack-moves";
 import { activeAccounts } from "../content-accounts";
 import { getJson, getText } from "../../http";
 import { GATEWAYS } from "../substack-network/seeds";
@@ -85,7 +86,7 @@ export const contentPosts: Dimension = {
 export async function publicationHosts(db: Db): Promise<string[]> {
   const hosts: string[] = REFERENCE_PUBLICATIONS.map((p) => p.host);
   for (const a of await activeAccounts(db, "substack")) {
-    const host = new URL(a.url).hostname.toLowerCase();
+    const host = movedHost(new URL(a.url).hostname);
     if (!hosts.includes(host)) hosts.push(host);
   }
   return hosts;
@@ -124,7 +125,7 @@ export function archiveList(payload: unknown, host: string): unknown {
   if (!Array.isArray(posts)) return payload;
   return posts.filter((p) => {
     try {
-      return new URL(p.canonical_url ?? "").hostname.toLowerCase() === host;
+      return movedHost(new URL(p.canonical_url ?? "").hostname) === movedHost(host);
     } catch {
       return false;
     }

@@ -40,8 +40,8 @@ export const SEED_HOSTS: readonly string[] = SEEDS.map((x) => x.host);
  */
 export const GATEWAYS: readonly string[] = SEED_HOSTS.filter((h) => !h.endsWith(".substack.com"));
 
-/** Thierry's own Substack: its subscriber count is the November goal's series. */
-export const OWN = { handle: "analysisparalysis888", publicationId: "5953722", host: "analysisparalysis888.substack.com" } as const;
+/** Thierry's own Substack (analysisparalysis888.substack.com until 2026-12, same publication id): its subscriber count is the November goal's series. */
+export const OWN = { handle: "dualisresearch", publicationId: "5953722", host: "dualisresearch.substack.com" } as const;
 
 /** Authors never proposed as active targets (Substack author handle -> why), from docs/acquisition-targets.md. */
 export const EXCLUDED_AUTHORS: Record<string, string> = {

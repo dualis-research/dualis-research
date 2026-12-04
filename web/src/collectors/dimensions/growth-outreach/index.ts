@@ -7,6 +7,7 @@ import { promoteFacts } from "@/bsg/facts";
 import type { Assertion } from "@/bsg/provenance";
 import { rebuildGoldAudience } from "@/growth/audience";
 import { listPrivateFiles, readPrivateFile } from "@/private/files";
+import { movedText } from "@/content/substack-moves";
 import { OWN } from "../substack-network/seeds";
 import { parseOutreachLog, parseOutreachMarkdown, parseReadings, parseTargetContacts } from "./parse";
 
@@ -149,7 +150,9 @@ export async function rebuildGoldOutreach(db: Db): Promise<void> {
       .filter((r) => (r.source === CONSOLE_SOURCE || r.source === LOG_SOURCE) && r.status)
       .sort((a, b) => (b.statusAt?.getTime() ?? 0) - (a.statusAt?.getTime() ?? 0))[0];
     const dm = { label: "Substack DM", href: `https://substack.com/@${handle}` };
-    const body = mine?.body ?? claude?.body;
+    // A message Thierry sends links his Substack at its current address (substack-moves.ts).
+    const raw = mine?.body ?? claude?.body;
+    const body = raw ? movedText(raw) : raw;
     if (!body) return [];
     return [
       {

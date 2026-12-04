@@ -19,7 +19,7 @@ beforeEach(async () => {
   await runDimension(db, contentAccounts, { trigger: "test", ctx: { env: { REPO_ROOT }, fetch: site } });
   // Two posts of Thierry's Substack and one admired post, as content-posts stores them.
   await db.insert(content.contentPublications).values([
-    { host: "analysisparalysis888.substack.com", name: "Analysis Paralysis", kind: "own", sources: ["substack-rss"], bronzeIds: [] },
+    { host: "dualisresearch.substack.com", name: "Analysis Paralysis", kind: "own", sources: ["substack-rss"], bronzeIds: [] },
     { host: "read.aurelionresearch.com", name: "Aurelion", kind: "reference", sources: ["substack-rss"], bronzeIds: [] },
   ]);
   const post = (host: string, slug: string, excerpt: string) => ({
@@ -27,8 +27,8 @@ beforeEach(async () => {
     publishedAt: new Date(), topics: [], tickers: [], tickersBySource: {}, excerpt, sources: ["substack-rss"], bronzeIds: [],
   });
   await db.insert(content.contentPosts).values([
-    post("analysisparalysis888.substack.com", "a", "THIERRY-TEXT-A short sentences, numbers first."),
-    post("analysisparalysis888.substack.com", "b", "THIERRY-TEXT-B the fundamental inflection."),
+    post("dualisresearch.substack.com", "a", "THIERRY-TEXT-A short sentences, numbers first."),
+    post("dualisresearch.substack.com", "b", "THIERRY-TEXT-B the fundamental inflection."),
     post("read.aurelionresearch.com", "c", "AURELION-TEXT what if we're wrong."),
   ]);
 });
@@ -40,7 +40,7 @@ const ctx = (complete: Complete) => ({ env: { CLAUDE_OAUTH_TOKEN: "t" }, fetch: 
 describe("content-accounts + content-voices", () => {
   it("accounts file lands in bronze/silver/gold; the fund's website text is kept for its voice", async () => {
     const accounts = await db.select().from(content.goldContentAccounts);
-    expect(accounts.map((a) => a.id).sort()).toEqual(["linkedin:duality-asset-management", "linkedin:thierrymatin", "substack:analysisparalysis888", "x:quantum_macro"]);
+    expect(accounts.map((a) => a.id).sort()).toEqual(["linkedin:duality-asset-management", "linkedin:thierrymatin", "substack:dualisresearch", "x:quantum_macro"]);
     const [fund] = await db.select().from(content.contentAccounts).where(eqId("linkedin:duality-asset-management"));
     expect(fund.websiteText).toContain("global long/short");
     expect(fund.websiteText).not.toContain("x()");
@@ -56,7 +56,7 @@ describe("content-accounts + content-voices", () => {
     expect(prompts.every((p) => p.includes("AURELION-TEXT"))).toBe(true);
     const gold = await db.select().from(content.goldContentAccounts);
     const by = (id: string) => gold.find((a) => a.id === id)!;
-    expect(by("substack:analysisparalysis888").voiceBasis).toMatch(/2 of its own posts/);
+    expect(by("substack:dualisresearch").voiceBasis).toMatch(/2 of its own posts/);
     expect(by("linkedin:thierrymatin").voiceBasis).toMatch(/his Substack posts/);
     expect(by("linkedin:duality-asset-management").voiceBasis).toMatch(/its website/);
     expect(by("linkedin:thierrymatin").voiceGuide).not.toMatch(/[—–]/);
