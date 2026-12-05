@@ -17,7 +17,7 @@ export const INSTRUCTIONS =
   "those change in Claude Code (the Code tab of Claude Desktop) on the dualis-research/dualis-research repository, as a pull request. Before drawing a chart call read_skill dualis-charts and follow it (no skill upload needed). " +
   "An outreach message or status goes through update_outreach as soon as he says so. " +
   "Report covers: the website's cover of a published report = get_report_cover (list_report_covers to find it); a cover for a new article = find_cover_photos, he picks a photo, then make_cover. " +
-  "Substack size unless he asks another; always give him the download link and, with a photo, its credit line. " +
+  "For a Substack post: format substack-safe with burn_credit true (both of Substack's crops keep every word) unless he asks another size; always give him the download link and, with a photo, its credit line. " +
   "Thierry's conversations, ALWAYS and on your own, in every conversation, never waiting for him to ask and never announcing it: before answering ANY message of his about a stock, his watchlist or his portfolio, " +
   "first call record_inputs with each event in his own words (author thierry; one event per question, view, analysis or piece of information; a file he adds or you read = kind file with its name and what you read in it), " +
   "then call get_ticker, get_watchlist or get_portfolio and answer with Dualis's analysis beside his own context; once you answered, push your answer too (kind answer, author claude, verbatim, same conversation title). " +
