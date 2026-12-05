@@ -32,7 +32,12 @@ const FORMAT = {
   enum: Object.keys(COVER_FORMATS),
   description: `Picture size: ${Object.entries(COVER_FORMATS)
     .map(([k, v]) => `${k} ${v.width}x${v.height}`)
-    .join(", ")}. Default substack. Or give width and height instead.`,
+    .join(", ")}. Default substack. For a Substack post use substack-safe (recommended): Substack shows the post image cropped to ~1.91:1 in link cards (X, LinkedIn, email) and to 3:2 in its archive, and substack-safe keeps the label, title, date, logo and credit inside the band both crops show. Or give width and height instead.`,
+};
+const BURN = {
+  type: "boolean",
+  description:
+    "Draw the photo credit on the picture itself, small and light in the bottom-right corner (skipped for a CC0 or public-domain photo). Recommended with substack-safe: link cards show no caption. Default false.",
 };
 const PX = { type: "integer", minimum: 200, maximum: 4000 };
 
@@ -45,10 +50,10 @@ export const COVER_TOOLS = [
   {
     name: "get_report_cover",
     description:
-      "The website's cover of one of Thierry's published reports, as a PNG in the size he wants (Substack post image by default). Shows a preview and gives a download link to the full-size file. Give the report's id or a few words of its title.",
+      "The website's cover of one of Thierry's published reports, as a PNG in the size he wants (Substack post image by default; for a Substack post pass format substack-safe and burn_credit true). Shows a preview and gives a download link to the full-size file. Give the report's id or a few words of its title.",
     inputSchema: {
       type: "object",
-      properties: { report: { type: "string", description: "The report's id, or words of its title." }, format: FORMAT, width: PX, height: PX },
+      properties: { report: { type: "string", description: "The report's id, or words of its title." }, format: FORMAT, burn_credit: BURN, width: PX, height: PX },
       required: ["report"],
       additionalProperties: false,
     },
@@ -62,7 +67,7 @@ export const COVER_TOOLS = [
   {
     name: "make_cover",
     description:
-      "Make a NEW cover in the website's style for an article Thierry is writing: his title, the shelf, the date, and a photo from find_cover_photos. PNG in the size he wants (Substack by default), with a preview and a download link. Put the photo credit it returns under the picture on Substack.",
+      "Make a NEW cover in the website's style for an article Thierry is writing: his title, the shelf, the date, and a photo from find_cover_photos. PNG in the size he wants (Substack by default; for a Substack post pass format substack-safe and burn_credit true, so both of Substack's crops keep every word), with a preview and a download link. Put the photo credit it returns under the picture on Substack.",
     inputSchema: {
       type: "object",
       properties: {
@@ -73,6 +78,7 @@ export const COVER_TOOLS = [
         photo_credit: { type: "string", description: "credit of that photo, from find_cover_photos." },
         photo_link: { type: "string", description: "link of that photo, from find_cover_photos." },
         format: FORMAT,
+        burn_credit: BURN,
         width: PX,
         height: PX,
       },
@@ -116,7 +122,7 @@ export async function callCoverTool(name: string, args: Record<string, unknown>,
     }
     case "get_report_cover": {
       const report = pickReport(await listReports(db()), String(args.report ?? ""));
-      return answer(reportSpec(report), sizeOf(args), deps);
+      return answer({ ...reportSpec(report), burnCredit: args.burn_credit === true }, sizeOf(args), deps);
     }
     case "find_cover_photos": {
       const photos = await findPhotos(String(args.words ?? ""), deps.fetch);
@@ -136,7 +142,7 @@ export async function callCoverTool(name: string, args: Record<string, unknown>,
         if (!commonsUrl(args.photo_url)) throw new Error("photo_url must be a photo_url returned by find_cover_photos (a Wikimedia Commons file)");
         photo = { url: args.photo_url, credit: String(args.photo_credit ?? "Photo: Wikimedia Commons"), link: String(args.photo_link ?? args.photo_url) };
       }
-      return answer({ title, shelf, date: coverDate(date), photo }, sizeOf(args), deps);
+      return answer({ title, shelf, date: coverDate(date), photo, burnCredit: args.burn_credit === true }, sizeOf(args), deps);
     }
   }
   return null;

@@ -12,12 +12,19 @@ import type { Db } from "@/db/types";
  * Research". Any size: Substack's post image by default. Never an AI image.
  */
 export type CoverPhotoRef = { url: string; credit: string; link: string };
-export type CoverSpec = { title: string; shelf: string; date: string | null; photo: CoverPhotoRef | null };
-export type CoverSize = { width: number; height: number };
+/** `burnCredit`: the photo credit drawn on the picture, bottom right (never for a CC0 or public-domain photo). */
+export type CoverSpec = { title: string; shelf: string; date: string | null; photo: CoverPhotoRef | null; burnCredit?: boolean };
+/** `layout: "safe"` = every element inside the band a 1.91:1 centre crop keeps (`safeBand`). */
+export type CoverSize = { width: number; height: number; layout?: "safe" };
 
-/** Named sizes. Substack: the post image its editor asks for (1456 x 1048, 14:10). */
+/**
+ * Named sizes. Substack: the post image its editor asks for (1456 x 1048, 14:10). Substack-safe: Substack shows ONE
+ * image per post in two crops, link cards (X, LinkedIn, email) at ~1.91:1 and the archive at 3:2; a 3:2 picture with
+ * everything inside the band the 1.91:1 crop keeps survives both.
+ */
 export const COVER_FORMATS = {
   substack: { width: 1456, height: 1048 },
+  "substack-safe": { width: 1500, height: 1000, layout: "safe" },
   site: { width: 1200, height: 1600 },
   x: { width: 1600, height: 900 },
   linkedin: { width: 1200, height: 627 },
@@ -92,42 +99,115 @@ export function coverDate(iso: string | null): string | null {
   return d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
 }
 
-/** The cover as SVG. `photoData` = the photo as a data: URI (null = the plain indigo page, as on the site). */
-export function coverSvg(spec: CoverSpec, size: CoverSize, photoData: string | null): string {
+/** The rows a 1.91:1 centre crop keeps, inset a little (1500 x 1000: y 120 to 880). */
+export function safeBand(size: CoverSize): { top: number; bottom: number } {
+  const keep = Math.min(size.height, size.width / 1.91);
+  const inset = 0.012 * size.height;
+  return { top: (size.height - keep) / 2 + inset, bottom: (size.height + keep) / 2 - inset };
+}
+
+/** A credit worth printing: CC0 and public-domain photos ask for none. */
+export function creditToBurn(photo: CoverPhotoRef | null): string | null {
+  const credit = photo?.credit?.trim();
+  if (!credit || /\bCC0\b|public domain|\bPDM\b/i.test(credit)) return null;
+  return credit;
+}
+
+/** One drawn element of the cover's foreground (the test measures each one). */
+export type CoverPart = { name: "shelf" | "title" | "date" | "mark" | "brand" | "credit"; svg: string };
+const SHADOW = `<filter id="soft" x="-10%" y="-40%" width="120%" height="180%"><feDropShadow dx="0" dy="1" stdDeviation="1.6" flood-color="#000" flood-opacity="0.55"/></filter>`;
+
+/** The title's size and lines: the base size, scaled down until every line fits `maxHeight` (the safe layout). */
+function fitTitle(title: string, base: number, textMax: number, maxHeight: number | null): { size: number; lines: string[] } {
+  if (maxHeight === null) return { size: base, lines: wrap(title, base, SERIF, textMax, 5) };
+  const floor = Math.max(13, base * 0.45);
+  for (let size = base; size >= floor; size *= 0.95) {
+    const lines = wrap(title, size, SERIF, textMax, 99);
+    if ((lines.length * 1.16 + 0.2) * size <= maxHeight) return { size, lines };
+  }
+  return { size: floor, lines: wrap(title, floor, SERIF, textMax, Math.max(1, Math.floor((maxHeight / floor - 0.2) / 1.16))) };
+}
+
+/** The cover's foreground, element by element. */
+export function coverParts(spec: CoverSpec, size: CoverSize): CoverPart[] {
   const { width: W, height: H } = size;
+  const safe = size.layout === "safe";
   // The site's cover is 3:4 and every measure is a share of its width (container units): the same unit here is the
   // width a 3:4 cover of this height would have, so a wide picture keeps the site's proportions, text on the left.
   const u = Math.min(W, H * 0.85) / 100;
+  const band = safe ? safeBand(size) : { top: 0, bottom: H };
+  const pad = safe ? 2 * u : 8 * u;
   const left = 8 * u;
   const textMax = Math.min(W - 16 * u, Math.max(84 * u, W * 0.6));
   const shelfSize = Math.max(9, 4.4 * u);
-  const titleSize = Math.max(13, 8.6 * u);
   const brandSize = Math.max(8, 4 * u);
-  const lines = wrap(spec.title, titleSize, SERIF, textMax, 5);
-  const shelfY = 8 * u + shelfSize;
-  const titleTop = shelfY + 0.04 * textMax + titleSize * 0.2;
-  const lineH = titleSize * 1.16;
-  const title = lines.map((l, i) => `<tspan x="${left}" y="${titleTop + titleSize * 0.9 + i * lineH}">${esc(l)}</tspan>`).join("");
-  const dateY = titleTop + lines.length * lineH + 0.05 * textMax + shelfSize;
   const mark = 9 * u;
-  const brandY = H - 7 * u - mark;
+  const brandY = band.bottom - (safe ? pad : 7 * u) - mark;
+  const shelfY = band.top + pad + shelfSize;
+  const titleTop = shelfY + 0.04 * textMax;
+  const dateBlock = spec.date ? 0.05 * textMax + shelfSize * 1.3 : 0;
+  // Room for the title in the safe band: from under the shelf to above the date, the brand line and a gap.
+  const room = safe ? brandY - 0.06 * textMax - dateBlock - titleTop : null;
+  const { size: titleSize, lines } = fitTitle(spec.title, Math.max(13, 8.6 * u), textMax, room);
+  const top = titleTop + titleSize * 0.2;
+  const lineH = titleSize * 1.16;
+  const title = lines.map((l, i) => `<tspan x="${left}" y="${top + titleSize * 0.9 + i * lineH}">${esc(l)}</tspan>`).join("");
+  const dateY = top + lines.length * lineH + 0.05 * textMax + shelfSize;
   const grey = "rgba(255,255,255,0.78)";
-  return [
-    `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">`,
-    `<defs><linearGradient id="veil" x1="0" y1="0" x2="0" y2="1">`,
-    `<stop offset="0" stop-color="rgb(${VEIL})" stop-opacity="0.9"/><stop offset="0.34" stop-color="rgb(${VEIL})" stop-opacity="0.62"/>`,
-    `<stop offset="0.62" stop-color="rgb(${VEIL})" stop-opacity="0.08"/><stop offset="0.76" stop-color="rgb(${VEIL})" stop-opacity="0.05"/>`,
-    `<stop offset="1" stop-color="rgb(${VEIL})" stop-opacity="0.7"/></linearGradient></defs>`,
-    `<rect width="${W}" height="${H}" fill="${PAGE}"/>`,
-    photoData ? `<image href="${photoData}" x="0" y="0" width="${W}" height="${H}" preserveAspectRatio="xMidYMid slice"/>` : "",
-    `<rect width="${W}" height="${H}" fill="url(#veil)"/>`,
-    `<text x="${left}" y="${shelfY}" font-family="${SANS}" font-size="${shelfSize}" fill="${grey}">${esc(spec.shelf)}</text>`,
-    `<text font-family="${SERIF}" font-size="${titleSize}" fill="#fff">${title}</text>`,
-    spec.date ? `<text x="${left}" y="${dateY}" font-family="${SANS}" font-size="${shelfSize}" fill="${grey}">${esc(spec.date)}</text>` : "",
-    `<svg x="${left}" y="${brandY}" width="${mark}" height="${mark}" viewBox="0 0 256 256" fill="none">${MARK}</svg>`,
-    `<text x="${left + mark + 0.36 * mark}" y="${brandY + mark / 2 + brandSize * 0.35}" font-family="${SERIF}" font-size="${brandSize}" letter-spacing="${brandSize * 0.08}" fill="#fff">${BRAND}</text>`,
-    `</svg>`,
-  ].join("");
+  const brandX = left + mark + 0.36 * mark;
+  const brandBase = brandY + mark / 2 + brandSize * 0.35;
+  const parts: CoverPart[] = [
+    { name: "shelf", svg: `<text x="${left}" y="${shelfY}" font-family="${SANS}" font-size="${shelfSize}" fill="${grey}">${esc(spec.shelf)}</text>` },
+    { name: "title", svg: `<text font-family="${SERIF}" font-size="${titleSize}" fill="#fff">${title}</text>` },
+  ];
+  if (spec.date) parts.push({ name: "date", svg: `<text x="${left}" y="${dateY}" font-family="${SANS}" font-size="${shelfSize}" fill="${grey}">${esc(spec.date)}</text>` });
+  parts.push(
+    { name: "mark", svg: `<svg x="${left}" y="${brandY}" width="${mark}" height="${mark}" viewBox="0 0 256 256" fill="none">${MARK}</svg>` },
+    { name: "brand", svg: `<text x="${brandX}" y="${brandBase}" font-family="${SERIF}" font-size="${brandSize}" letter-spacing="${brandSize * 0.08}" fill="#fff">${BRAND}</text>` },
+  );
+  const credit = spec.burnCredit ? creditToBurn(spec.photo) : null;
+  if (credit) {
+    // Small, light, bottom right on the brand line; smaller (then cut) when it would run into "Dualis Research".
+    const room = W - left - (brandX + textWidth(BRAND, brandSize, SERIF, brandSize * 0.08) + 4 * u);
+    let creditSize = Math.max(9, 2.3 * u);
+    while (creditSize > 9 && textWidth(credit, creditSize, SANS) > room) creditSize -= 0.5;
+    let text = credit;
+    while (text.length > 8 && textWidth(text, creditSize, SANS) > room) text = `${text.slice(0, -2).trimEnd()}…`.replace(/……$/, "…");
+    parts.push({
+      name: "credit",
+      svg: `<text x="${W - left}" y="${brandBase}" text-anchor="end" font-family="${SANS}" font-size="${creditSize}" fill="rgba(255,255,255,0.7)" filter="url(#soft)">${esc(text)}</text>`,
+    });
+  }
+  return parts;
+}
+
+/** The SVG around some parts: the defs every part may use (the credit's soft shadow). */
+export function partsSvg(size: CoverSize, body: string): string {
+  return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${size.width}" height="${size.height}" viewBox="0 0 ${size.width} ${size.height}"><defs>${SHADOW}</defs>${body}</svg>`;
+}
+
+/** Where one part draws, in px (resvg's own box of the rendered element, fonts loaded). */
+export function partBox(part: CoverPart, size: CoverSize): { x: number; y: number; width: number; height: number } | null {
+  const box = new Resvg(partsSvg(size, part.svg), { font: fontOptions() }).getBBox();
+  return box ? { x: box.x, y: box.y, width: box.width, height: box.height } : null;
+}
+
+/** The cover as SVG. `photoData` = the photo as a data: URI (null = the plain indigo page, as on the site). */
+export function coverSvg(spec: CoverSpec, size: CoverSize, photoData: string | null): string {
+  const { width: W, height: H } = size;
+  return partsSvg(
+    size,
+    [
+      `<defs><linearGradient id="veil" x1="0" y1="0" x2="0" y2="1">`,
+      `<stop offset="0" stop-color="rgb(${VEIL})" stop-opacity="0.9"/><stop offset="0.34" stop-color="rgb(${VEIL})" stop-opacity="0.62"/>`,
+      `<stop offset="0.62" stop-color="rgb(${VEIL})" stop-opacity="0.08"/><stop offset="0.76" stop-color="rgb(${VEIL})" stop-opacity="0.05"/>`,
+      `<stop offset="1" stop-color="rgb(${VEIL})" stop-opacity="0.7"/></linearGradient></defs>`,
+      `<rect width="${W}" height="${H}" fill="${PAGE}"/>`,
+      photoData ? `<image href="${photoData}" x="0" y="0" width="${W}" height="${H}" preserveAspectRatio="xMidYMid slice"/>` : "",
+      `<rect width="${W}" height="${H}" fill="url(#veil)"/>`,
+      ...coverParts(spec, size).map((p) => p.svg),
+    ].join(""),
+  );
 }
 
 /** Only Wikimedia Commons files: their licence is the one credited (the site's rule: never an AI image). */
