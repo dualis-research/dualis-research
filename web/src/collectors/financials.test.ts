@@ -317,6 +317,23 @@ describe("financials sources", () => {
     const p = deriveMetrics("AT.L", [l("year", "2025-12", "revenue", 1e8, "GBP"), l("year", "2025-12", "shares-outstanding", 1e6, "GBP"), l("month", "2025-12", "share-price", 300, "GBp")]);
     expect(p.find((x) => x.metric === "market-cap")?.value).toBe(3e6);
   });
+
+  it("prices P/E as market cap over net income, whatever unit the EPS line was printed in", () => {
+    const l = (periodType: "year" | "month", periodEnd: string, line: string, value: number) => ({ periodType, periodEnd, line, value, currency: "HKD", sources: ["x"] });
+    const m = deriveMetrics("1161.HK", [l("year", "2025-09", "revenue", 9e8), l("year", "2025-09", "net-income", 81_258_000), l("year", "2025-09", "eps-diluted", 11.9), l("year", "2025-09", "shares-outstanding", 680_552_764), l("month", "2025-09", "share-price", 0.92)]);
+    expect(m.find((x) => x.metric === "pe")?.value).toBeCloseTo(7.705, 2);
+  });
+
+  it("reads a per-share figure printed in cents as a hundredth of the currency", () => {
+    const r = pdfExtract.extract({
+      version: "pdf-extract@v5",
+      document: { title: "Annual Report 2025", url: "https://x/ar.pdf", filedAt: "2025-12-18T00:00:00Z" },
+      pages: [{ page: 68, text: "Earnings per share Basic and diluted 11.9 HK cents" }],
+      model: "sonnet",
+      extraction: { currency: "HKD", periods: [{ periodEnd: "2025-09", lines: [{ line: "eps-diluted", printed: "11.9", unit: "hundredth", page: 68, label: "Diluted" }] }], segments: [] },
+    });
+    expect(r.find((x) => x.line === "eps-diluted")?.value).toBeCloseTo(0.119, 6);
+  });
 });
 
 function utf16(s: string): Uint8Array {
