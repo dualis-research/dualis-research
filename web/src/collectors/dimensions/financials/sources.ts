@@ -910,7 +910,7 @@ export const edinetFinancials: FinancialsSource = {
  * v3: backlog, remaining performance obligations and order intake too (their pages picked by OPERATING_PAGE).
  * v4 (Thierry 2026-11-26, normalized earnings): the one-off items the company presents and its own adjusted profit.
  */
-export const PDF_EXTRACT_VERSION = "pdf-extract@v4";
+export const PDF_EXTRACT_VERSION = "pdf-extract@v5";
 type PdfPage = { page: number; text: string };
 /** `months` = how long the column's period is: 12 a fiscal year (a balance sheet at the year end too), 6 a half year, 3 a quarter. */
 type PdfExtraction = {
@@ -979,14 +979,14 @@ const pdfPrompt = (kind: ReportKind, title: string, pages: PdfPage[]) =>
     "backlog, remaining-performance-obligations and order-intake: only when the company prints that figure itself (a backlog or order book at a date, with months = the period the column closes; order intake = new orders over the period), never one you compute.",
     "adjusted-net-income: only when the company itself prints an adjusted, underlying, core or recurring profit attributable to shareholders.",
     "oneOffs: every item of a period the company itself presents as outside its recurring business (it says one-off, non-recurring, exceptional, or sets it apart from its underlying profit: an impairment, a write-off, a gain or loss on a disposal, a fair value change, a restructuring), as printed, with effect = charge (it lowered profit) or gain (it raised profit). Never an item the company treats as ordinary business.",
-    'JSON shape: {"currency": "<ISO code of the figures, e.g. HKD>", "periods": [{"periodEnd": "YYYY-MM (the month the period ends)", "months": <12 | 6 | 3>, "lines": [{"line": "<canonical key>", "printed": "<the figure exactly as printed, e.g. (12,345) or 808,417>", "unit": "one|thousand|million|billion (from the column header, e.g. HK$\'000 = thousand)", "page": <PDF page number>, "label": "<the row label as printed>"}]}], "segments": [{"periodEnd": "YYYY-MM", "months": <12 | 6 | 3>, "axis": "product|business|region|customer", "name": "<segment name as printed>", "printed": "...", "unit": "...", "page": <n>}], "oneOffs": [{"periodEnd": "YYYY-MM", "months": <12 | 6 | 3>, "name": "<the item as the company names it>", "printed": "...", "unit": "...", "page": <n>, "effect": "charge" | "gain"}]}',
+    'JSON shape: {"currency": "<ISO code of the figures, e.g. HKD>", "periods": [{"periodEnd": "YYYY-MM (the month the period ends)", "months": <12 | 6 | 3>, "lines": [{"line": "<canonical key>", "printed": "<the figure exactly as printed, e.g. (12,345) or 808,417>", "unit": "hundredth|one|thousand|million|billion (from the column header, e.g. HK$\'000 = thousand; hundredth = a per-share figure printed in cents, pence or sen)", "page": <PDF page number>, "label": "<the row label as printed>"}]}], "segments": [{"periodEnd": "YYYY-MM", "months": <12 | 6 | 3>, "axis": "product|business|region|customer", "name": "<segment name as printed>", "printed": "...", "unit": "...", "page": <n>}], "oneOffs": [{"periodEnd": "YYYY-MM", "months": <12 | 6 | 3>, "name": "<the item as the company names it>", "printed": "...", "unit": "...", "page": <n>, "effect": "charge" | "gain"}]}',
     "months = how long the column's period is: 12 for a fiscal year (and a balance sheet at a fiscal year end), 6 for six months (and a balance sheet at the interim date of a six-month report), 3 for three months.",
-    "Only figures printed on these pages. EPS: unit one, in the currency per share. Shares: unit one (or thousand when the header says so). Skip a line you cannot find.",
+    "Only figures printed on these pages. EPS and dividend per share: unit one when printed in the currency (HK$0.119), unit hundredth when printed in cents, pence or sen (11.9 HK cents). Shares: unit one (or thousand when the header says so). Skip a line you cannot find.",
     "",
     ...pages.map((p) => `=== PDF page ${p.page} ===\n${p.text}`),
   ].join("\n");
 
-const UNIT: Record<string, number> = { one: 1, thousand: 1e3, million: 1e6, billion: 1e9 };
+const UNIT: Record<string, number> = { hundredth: 0.01, one: 1, thousand: 1e3, million: 1e6, billion: 1e9 };
 const PERIOD_OF_MONTHS: Record<number, PeriodType> = { 12: "year", 6: "half", 3: "quarter" };
 
 /** "(12,345)" -> -12345; "808,417" -> 808417; "—" -> null. */

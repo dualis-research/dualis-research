@@ -239,14 +239,16 @@ export function deriveMetrics(symbol: string, lines: Line[]): Metric[] {
     if (!currency || pc !== currency) continue;
     const marketCap = price * shares.value;
     base("market-cap", marketCap, "currency", `month-end close x ${shares.line}`, [priceLine, shares]);
+    // P/E = market cap / net income, never price / EPS: a report prints EPS in cents (Water Oasis:
+    // « 11.9 HK cents » against a HK$0.92 close read as a 0.08x P/E).
+    const earned = get(pt, pe, "net-income");
+    if (pt === "year" && earned && earned.value > 0) base("pe", marketCap / earned.value, "multiple", "market cap at fiscal year-end close / fiscal year net income", [priceLine, shares, earned]);
     const bridge = bridgeAt(lines, pt, pe);
     if (!bridge) continue;
     const ev = marketCap + bridge.total;
     const ndInputs = bridge.parts.flatMap((p) => (p.source ? [p.source] : []));
     base("ev", ev, "currency", `market cap + ${BRIDGE_FORMULA}`, [priceLine, shares, ...ndInputs]);
     if (pt === "year" && ebitda !== undefined && ebitda > 0) base("ev-ebitda", ev / ebitda, "multiple", "EV at fiscal year-end close / fiscal year EBITDA", [priceLine, shares, ...ndInputs, ...ebitdaInputs]);
-    const eps = get(pt, pe, "eps-diluted") ?? get(pt, pe, "eps-basic");
-    if (pt === "year" && eps && eps.value > 0) base("pe", price / eps.value, "multiple", `fiscal year-end close / ${eps.line}`, [priceLine, eps]);
   }
   return out;
 }
