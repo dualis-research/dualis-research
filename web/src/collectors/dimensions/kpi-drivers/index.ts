@@ -1,5 +1,5 @@
 import { and, asc, eq, inArray } from "drizzle-orm";
-import { CANDIDATE_KINDS, driverEvents, KPI_LEVELS, kpiDrivers, priceMoves, type CandidateKind, type DocCitation, type DriverTests, type GoldDriverEvent, type GoldPriceMove, type KpiEventRow, type KpiLevel, type KpiMeasure, type KpiPeriod } from "@/db/schema/analysis";
+import { CANDIDATE_KINDS, driverEvents, eventReadings, KPI_LEVELS, kpiDrivers, priceMoves, type RejectedCandidate, type CandidateKind, type DocCitation, type DriverTests, type GoldDriverEvent, type GoldPriceMove, type KpiEventRow, type KpiLevel, type KpiMeasure, type KpiPeriod } from "@/db/schema/analysis";
 import { documentPages } from "@/db/schema/documents";
 import * as gold from "@/db/schema/gold";
 import * as silver from "@/db/schema/silver";
@@ -14,20 +14,23 @@ import { verifyQuote } from "../filing-documents/read";
 import { stripDashes } from "@/llm/dashes";
 import { notesText } from "@/inputs/notes";
 import { analysedSymbols } from "../watchlist";
-import { changeRows, driverTests, eventRows, kpiChange, kpiPeriods, kpiValue, measureKpi, parseFormula, periodEnd, periodWords, type CandidateChange, type JudgedMove } from "./steps";
+import { CHAIN, changeRows, driverTests, eventRows, kpiChange, kpiPeriods, kpiValue, measureKpi, parseFormula, periodEnd, periodWords, type CandidateChange, type JudgedMove } from "./steps";
+import { eventTexts, readEvents, type EventReading } from "./readings";
 import { HISTORY_YEARS } from "@/collectors/history";
 
 export * from "./steps";
+export * from "./readings";
 
 /**
- * Steps A and B of the architecture (docs/architecture.md, Kevin 2026-11-25), per ticker, on the events and the
- * significant unbiased 1-week moves `market-reaction` stored:
- * A) Price Driver Candidates: each event whose week was a significant unbiased move is READ by the AI, which deduces the
- *    fundamental KPIs (or repeatable policies, industry facts) that may have driven it. Every such move is valid: no
- *    « fundamental or market? » filter (rejected).
- * B) Price Drivers: when each candidate changed (code for a KPI, its changes judged by the AI; the AI for a policy or
- *    industry fact), then two tests counted by code (each significant move: did the candidate change on its first day?
- *    each significant change: was the week after a significant move?), all given to the AI, which decides the
+ * Steps A and B of the architecture (docs/architecture.md, Kevin 2026-11-25; Thierry's review of 2026-12-05), per
+ * ticker, on the events and the significant unbiased moves `market-reaction` stored:
+ * A) Price Driver Candidates: each event the price made a significant unbiased move on (the day it first traded on,
+ *    else the week after) is READ by the AI (one stored sentence of what it says, from its text), which deduces the
+ *    fundamental KPIs (or repeatable policies, industry facts, named competitors) that may have driven it and says
+ *    which candidates it weighed and set aside. Every such move is valid: no « fundamental or market? » filter (rejected).
+ * B) Price Drivers: when each candidate changed (code for a KPI, its changes judged by the AI; the AI for the others),
+ *    then two tests counted by code (each significant change: did the price move on it, the day of or the week after?
+ *    each significant move: did the candidate change at one of its events?), all given to the AI, which decides the
  *    confidence strong | weak | noise (stored `none`).
  * Thierry's inputs on the ticker are in every prompt, outside every key (context, never an override).
  */
@@ -40,18 +43,21 @@ export const KPI_YEARS = HISTORY_YEARS;
  * v6 (Kevin 2026-11-26): whatever the company reports as a figure is a kpi; policy / industry only for what no figure
  * measures. v5's prompt gave « a dividend cut » as its example of a policy, so Water Oasis's dividend per share was read
  * as a figure-less policy, its changes looked for in news titles only, and it tested 0-0.
+ * v7 (Thierry 2026-12-05): an event counts when the price moved on the day it first traded on, else in the week after;
+ * each event comes with what it says (its stored reading); a figure renamed over the years lists every key that held it;
+ * a named competitor is a candidate kind; the candidates weighed and set aside are said per event.
  */
-export const CANDIDATES_QUESTION = "kpi-candidates@v6";
+export const CANDIDATES_QUESTION = "kpi-candidates@v7";
 /** A policy or industry candidate (no figure): which events carry a change of it, and which way. */
-export const CHANGES_QUESTION = "candidate-changes@v1";
+export const CHANGES_QUESTION = "candidate-changes@v2";
 /** When nothing stored measures the KPI: its value read in each report, the quote checked on its page. */
 export const READ_QUESTION = "kpi-read@v1";
 /** Does an event announce, before its report, figures of the period that report covers (a profit warning)? */
 export const ANNOUNCES_QUESTION = "event-announces@v1";
 /** Which periods' changes matter, and which event first disclosed each (the AI's assessment, never a threshold). */
 export const MOVES_QUESTION = "kpi-moves@v1";
-/** v6 (Kevin 2026-11-25, step B): the two tests on every significant unbiased move, no week verdict; strong | weak | noise. */
-export const VERDICT_QUESTION = "kpi-verdict@v6";
+/** v6 (Kevin 2026-11-25, step B): the two tests on every significant unbiased move, no week verdict; strong | weak | noise. v7 (Thierry 2026-12-05): the day of the event counts first, the week after only when that day was quiet. */
+export const VERDICT_QUESTION = "kpi-verdict@v7";
 /** A KPI is read over the same 10 years as the events (Thierry 2026-11-26, `HISTORY_YEARS`). */
 export const KPI_HISTORY_YEARS = HISTORY_YEARS;
 /** The verdict's sentence cut to at most 15 words, same meaning (a meta-task on the finished text). v2: v1 echoed its own instruction once (Water Oasis, Hong Kong and Macau revenue). */
@@ -126,13 +132,14 @@ const releasesText = (rs: Release[]) => rs.map((r) => [`${r.label} ${r.day}: ${r
 
 export const CANDIDATES_SYSTEM = [
   "You are the equity research associate of a small-cap long/short analyst. You look for the PRICE DRIVER CANDIDATES of one stock: the fundamental KPIs that may drive its price.",
-  "You are given every event of 10 years (results release, company news, industry news, filing) whose following week was a significant UNBIASED move of the share price (the market's own move is already taken out), labelled M1, M2... If the unbiased price moved, a price driver moved it: every event listed is valid, an industry news as much as a company one. Never set one aside as macro, market noise or unexplained.",
-  "Read each event and deduce the fundamental KPIs that may have driven the move. A candidate is one of three kinds: kpi = a figure of the company (reported, or computed from what it reports: capacity utilization ~ revenue / PP&E for a manufacturer, same-store sales for a retailer, backlog for a contractor); policy = a decision that can happen again and bears on the business, of a kind no figure the company reports measures (a subsidy, a tariff, a licence, a regulation); industry = a qualitative fact of its industry that reaches its figures later (an overhang lifting, a competitor failing, demand shifting). Whatever the company reports as a figure, in its statements or its text (an amount, a per-share amount, a ratio, a count), is a kpi, even when a decision sets it. Never the share price or a valuation multiple.",
+  "You are given every event of 10 years (results release, company news, industry news, filing) on which the share price made a significant UNBIASED move (the market's own move is already taken out): on the day it first traded on the event, or, when that day was quiet, over the week after. They are labelled M1, M2..., each with one sentence of what it says (« Says: », written from its text, or from its headline only when marked so) and, for a results release, its pages. If the unbiased price moved, a price driver moved it: every event listed is valid, an industry news as much as a company one. Never set one aside as macro, market noise or unexplained.",
+  "Read each event and deduce the fundamental KPIs that may have driven the move. A candidate is one of four kinds: kpi = a figure of the company (reported, or computed from what it reports: capacity utilization ~ revenue / PP&E for a manufacturer, same-store sales for a retailer, backlog for a contractor); policy = a decision that can happen again and bears on the business, of a kind no figure the company reports measures (a subsidy, a tariff, a licence, a regulation); industry = a qualitative fact of its industry that reaches its figures later (an overhang lifting, demand shifting); competitor = the results or a material fact of ONE named listed competitor or close peer, when its own news moved this stock (« Sa Sa results »): name the company. Whatever the company reports as a figure, in its statements or its text (an amount, a per-share amount, a ratio, a count), is a kpi, even when a decision sets it. Never the share price or a valuation multiple.",
   "Every event listed is named by at least one candidate (found). One candidate per fact, named in a few words that stay true over years (« Hong Kong store revenue », never a dated event); several events often share one candidate.",
+  "events = for each event, the candidates you weighed for it and set aside (rejected), each with why in at most 12 words (« revenue was flat that half, the profit alert carried the move »); an empty list when you weighed nothing else. The analyst audits your reading event by event.",
   "expected = which way the share price should go when the candidate goes UP (a KPI rises; a policy or industry fact turns more favourable): up, or down (costs, debt, inventory days).",
-  "found = the M labels where you read it, copied exactly. For a kpi: series = the stored series key that holds it, copied exactly from the list (null when none does; a figure listed both as reported and normalized, one-off items removed, is measured on the normalized one: a one-off is not a change of the business); formula = when no key holds it, a formula of stored keys copied exactly, operators / * + - between spaces, numbers allowed (« line:inventory / line:cost-of-revenue * 365 »), else null; both null = read in the reports. For a policy or industry candidate: series and formula null.",
+  "found = the M labels where you read it, copied exactly. For a kpi: series = the stored series key that holds it, copied exactly from the list (null when none does; a figure listed both as reported and normalized, one-off items removed, is measured on the normalized one: a one-off is not a change of the business). A company often renames a figure over the years (a segment called « Services segment », then « Service segment », then « Provision of treatment services »): the list shows the periods each key covers; when one key does not cover the 10 years, series = the LIST of every key that held this same figure, newest name first, so the whole history is read. formula = when no key holds it, a formula of stored keys copied exactly, operators / * + - between spaces, numbers allowed (« line:inventory / line:cost-of-revenue * 365 »), else null; both null = read in the reports. For a policy, industry or competitor candidate: series and formula null.",
   "No em dash. JSON only, no prose, no code fence:",
-  '{"candidates": [{"name": "Operating margin", "kind": "kpi" | "policy" | "industry", "why": "<at most 15 words: why it moves this business>", "expected": "up" | "down", "found": ["M2"], "series": "metric:operating-margin" | null, "formula": string | null}]}',
+  '{"candidates": [{"name": "Operating margin", "kind": "kpi" | "policy" | "industry" | "competitor", "why": "<at most 15 words: why it moves this business>", "expected": "up" | "down", "found": ["M2"], "series": "metric:operating-margin" | ["hline:segment:product:New name", "hline:segment:business:Old name"] | null, "formula": string | null}], "events": [{"event": "M2", "rejected": [{"name": "Revenue growth", "why": string}]}]}',
 ].join("\n");
 
 export const READ_SYSTEM = [
@@ -145,9 +152,9 @@ export const READ_SYSTEM = [
 
 export const VERDICT_SYSTEM = [
   "You give the confidence level of ONE hypothesis for a small-cap long/short analyst: « this Price Driver Candidate (a company KPI, a policy or a qualitative industry fact) is a Price Driver of this stock ».",
-  "You read ONLY what you are given. A significant move = a 1-week (5 trading days) move of the stock at least twice its usual one once its own market is taken out (the unbiased move). Every significant unbiased move is a real move of the price: none is set aside as market or macro.",
-  "The table lists every event of 10 years (results release, news, filing): whether the candidate changed significantly then (a KPI: its change on the same period a year earlier, judged big enough to matter, at the event that first disclosed it; a policy or industry fact: the event carries a change of it), the unbiased price move over the 1 week after, and the result: confirms (the candidate changed and a significant move followed the expected way), invalidates (it changed, no significant move followed or it went the other way), other cause (a significant move, the candidate did not change: never against it).",
-  "Then the two tests. A) each significant change of the candidate: was the 1 week after it a significant unbiased move, the expected way? A big change the price ignored says the market does not trade on it. B) each significant 1-week move: did the candidate change on the first day of that week? A candidate that explains several moves is worth more; moves it does not explain only mean other drivers exist, never against it.",
+  "You read ONLY what you are given. The price is always read with its own market taken out (the unbiased move). An event's price reaction is read in two steps, as the analyst does: first THE DAY OF, the first trading day after the event came out (the next session when it came out after the close): a move that day at least twice the stock's usual 1-day move is significant and counts alone, whatever the following days did (they may have sold off for another reason). Only when that day was quiet, THE WEEK AFTER (up to 5 trading days from that day, cut short before another company event that itself moved the price): at least twice its usual move over as many days is significant, a late reaction of the market. Every significant unbiased move is a real move of the price: none is set aside as market or macro.",
+  "The table lists every event of 10 years (results release, news, filing): whether the candidate changed significantly then (a KPI: its change on the same period a year earlier, judged big enough to matter, at the event that first disclosed it; a policy, an industry fact or a competitor: the event carries a change of it), the unbiased price move on the day of and over the week after, and the result: confirms (the candidate changed and the price made a significant move on it the expected way), invalidates (it changed, the price made no significant move or went the other way), other cause (a significant move, the candidate did not change: never against it).",
+  "Then the two tests. A) each significant change of the candidate: did the price make a significant unbiased move on it (the day of, else the week after), the expected way? A big change the price ignored says the market does not trade on it. B) each significant 1-week move of the stock: did the candidate change at an event of that move? A candidate that explains several moves is worth more; moves it does not explain only mean other drivers exist, never against it.",
   "level: decide it yourself, as the analyst would, never by counting. Weigh each moment: how big the change was, how clear the price move was, whether the event's title says another fact moved the price, how recent it is. A small cap's price is noisy: one contrary moment can be noise, a clean, large change the price ignored says much more. strong = the market clearly trades the stock on this candidate; weak = it does sometimes, or the evidence is thin; noise = it does not.",
   "reason = ONE plain sentence, at most 15 words, a reader understands at once: how the stock reacts to this candidate. When some moments went against it, the same sentence says whether that is normal (another fact moved the price those days) or a real doubt. No dates, no list of figures, no labels.",
   "No em dash. JSON only, no prose, no code fence:",
@@ -163,7 +170,9 @@ export function parseCandidates(text: string, catalog: Map<string, StoredSeries>
     if (x.expected !== "up" && x.expected !== "down") throw new Error(`kpi-drivers: expected "${String(x.expected)}" for ${x.name}, not up or down`);
     if (!CANDIDATE_KINDS.includes(x.kind as CandidateKind)) throw new Error(`kpi-drivers: kind "${String(x.kind)}" for ${x.name}, not one of ${CANDIDATE_KINDS.join(", ")}`);
     const kind = x.kind as CandidateKind;
-    const series = kind === "kpi" && typeof x.series === "string" && catalog.has(x.series) ? x.series : null;
+    // One key, or every key that held the same figure over the years (newest name first); an unknown key is dropped.
+    const keys = kind !== "kpi" ? [] : (Array.isArray(x.series) ? x.series : [x.series]).filter((s): s is string => typeof s === "string" && catalog.has(s));
+    const series = keys.length ? [...new Set(keys)].join(CHAIN) : null;
     const formula = kind === "kpi" && !series && typeof x.formula === "string" && parseFormula(x.formula, catalog) ? stripDashes(x.formula.trim()) : null;
     // Unknown labels are dropped, never guessed.
     const foundIn = Array.isArray(x.found) ? [...new Set(x.found.map((l) => labels.get(String(l))).filter((id): id is string => !!id))] : [];
@@ -171,8 +180,22 @@ export function parseCandidates(text: string, catalog: Map<string, StoredSeries>
   });
 }
 
+/** The candidates step A weighed for each event and set aside (`events` of its answer), by event id; an unknown label is dropped. */
+export function parseRejected(text: string, labels: Map<string, string>): Map<string, RejectedCandidate[]> {
+  const obj = JSON.parse(firstJsonObject(text)) as { events?: unknown };
+  const out = new Map<string, RejectedCandidate[]>();
+  if (!Array.isArray(obj.events)) return out;
+  for (const e of obj.events as Record<string, unknown>[]) {
+    const id = labels.get(String(e.event));
+    if (!id || !Array.isArray(e.rejected)) continue;
+    const rejected = (e.rejected as Record<string, unknown>[]).flatMap((r) => (typeof r.name === "string" && r.name.trim() && typeof r.why === "string" && r.why.trim() ? [{ name: stripDashes(r.name.trim()), why: stripDashes(r.why.trim()) }] : []));
+    if (rejected.length) out.set(id, rejected);
+  }
+  return out;
+}
+
 export const CHANGES_SYSTEM = [
-  "You read a company's events of 10 years (results releases, news, filings) for an equity analyst, about ONE candidate price driver that is not a figure: a policy or a qualitative industry fact.",
+  "You read a company's events of 10 years (results releases, news, filings) for an equity analyst, about ONE candidate price driver that is not a figure of the company: a policy, a qualitative industry fact, or a named competitor (its results, a material fact about it). Some events come with one sentence of what they say (« Says: »).",
   "For each event that carries a CHANGE of that candidate (it is passed, dropped, eased, tightened, starts, ends, gets clearly better or worse), say which way: up = more favourable to the company, down = less. An event that only mentions it, or repeats what was known, carries no change: leave it out. Never use the share price.",
   "why = at most 12 words: what changed.",
   "No em dash. JSON only, no prose, no code fence:",
@@ -180,8 +203,8 @@ export const CHANGES_SYSTEM = [
 ].join("\n");
 
 /** A policy or industry candidate: one stored reading of which events change it (titles only, never the price). `notes` = Thierry's inputs, in the prompt, outside the key. */
-export async function judgeChanges(db: Db, complete: Complete, symbol: string, company: string, k: KpiCandidate, events: GoldDriverEvent[], notes: string | null = null): Promise<Map<string, CandidateChange>> {
-  const lines = events.map((e, i) => `E${i + 1} ${e.day} ${KIND[e.kind]}: ${e.title.replace(/\s+/g, " ")}`);
+export async function judgeChanges(db: Db, complete: Complete, symbol: string, company: string, k: KpiCandidate, events: GoldDriverEvent[], notes: string | null = null, readings: Map<string, EventReading> = new Map()): Promise<Map<string, CandidateChange>> {
+  const lines = events.map((e, i) => `E${i + 1} ${e.day} ${kindWord(e)}: ${e.title.replace(/\s+/g, " ")}${readings.has(e.id) ? ` Says: ${readings.get(e.id)!.summary}` : ""}`);
   const ids = new Map(events.map((e, i) => [`E${i + 1}`, e.id]));
   const found = await once(
     db,
@@ -262,6 +285,10 @@ export const MOVES_SYSTEM = [
 ].join("\n");
 
 export const KIND = { release: "Results release", news: "News", filing: "Filing" } as const;
+/** An event's kind as a prompt reads it, industry news said so. */
+export const kindWord = (e: Pick<GoldDriverEvent, "kind" | "scope">) => (e.kind === "news" && e.scope === "industry" ? "Industry news" : KIND[e.kind]);
+/** Did the price make a significant unbiased move on this event (the day of, else the week after)? A row stored before 2026-12 has no reaction of its own: its move says. */
+export const eventMoved = (e: Pick<GoldDriverEvent, "bar" | "moved" | "moveId">) => (e.bar != null ? e.moved != null : e.moveId !== null);
 const RESULT = { confirms: "confirms", invalidates: "invalidates", "other-cause": "other cause", nothing: "nothing moved" } as const;
 
 /** The event table as the confidence reads it: one line per event, the candidate and the price measured, the result. */
@@ -278,7 +305,12 @@ export function tableText(rows: KpiEventRow[], measure: KpiMeasure | null, perio
             : measure
               ? "KPI: not reported at this moment"
               : "Candidate: no change";
-      const price = `price ${signedPct(r.reaction)} beyond the ${bench} over 5 trading days${r.z === null ? "" : ` (${Math.abs(r.z).toFixed(1)}x its usual move)`}, ${r.priceMoved ? "a significant unbiased move" : "no significant move"}`;
+      const times = (z: number | null | undefined, span: string) => (z == null ? "" : ` (${Math.abs(z).toFixed(1)}x its usual ${span} move)`);
+      const week = `${signedPct(r.reaction)} beyond the ${bench} over the ${r.weekDays ?? 5} trading days from that day${times(r.z, r.weekDays === 1 ? "1-day" : `${r.weekDays ?? 5}-day`)}`;
+      const price =
+        r.bar == null
+          ? `price ${week}, ${r.priceMoved ? "a significant unbiased move" : "no significant move"}`
+          : `price on the day of (${r.bar}) ${signedPct(r.dayReaction ?? null)} beyond the ${bench}${times(r.dayZ, "1-day")}${r.basis === "day" ? ", a significant move: the day counts alone" : `, a quiet day; the week after ${week}, ${r.basis === "week" ? "a significant late move" : "no significant move"}`}`;
       return `${r.day} ${KIND[r.kind]}: ${r.title.replace(/\s+/g, " ")}. ${kpi}; ${price}. Result: ${RESULT[r.result]}.`;
     })
     .join("\n");
@@ -290,11 +322,11 @@ export function testsText(tests: DriverTests, rows: KpiEventRow[], moves: (Judge
   for (const r of rows) if (r.kpiMoved === true && r.moveId && !changedIn.has(r.moveId)) changedIn.set(r.moveId, r);
   const moveLines = moves.map((m) => {
     const r = changedIn.get(m.id);
-    return `- ${m.startDay} to ${m.endDay}: ${signedPct(m.abnormal)} beyond the ${m.bench} (${Math.abs(m.z).toFixed(1)}x its usual move). Candidate changed on its first day: ${r ? `yes, ${r.day} ${r.title.replace(/\s+/g, " ")}` : "no"}.`;
+    return `- ${m.startDay} to ${m.endDay}: ${signedPct(m.abnormal)} beyond the ${m.bench} (${Math.abs(m.z).toFixed(1)}x its usual move). Candidate changed at one of its events: ${r ? `yes, ${r.day} ${r.title.replace(/\s+/g, " ")}` : "no"}.`;
   });
   return [
-    `A) ${tests.changes} significant changes of the candidate: a significant unbiased move followed the expected way in the week after ${tests.followed} times, none did or it went against it ${tests.against} times.`,
-    `B) ${tests.moves} significant unbiased 1-week moves: the candidate changed on the first day of ${tests.explained} of them.`,
+    `A) ${tests.changes} significant changes of the candidate: the price made a significant unbiased move on it the expected way (the day of, else the week after) ${tests.followed} times, it did not or went against it ${tests.against} times.`,
+    `B) ${tests.moves} significant unbiased 1-week moves: the candidate changed at an event of ${tests.explained} of them.`,
     ...moveLines,
   ].join("\n");
 }
@@ -408,7 +440,9 @@ export async function judgeKpiMoves(
 }
 
 export type KpiDriverResult = KpiCandidate & Verdict & { measure: KpiMeasure | null; periods: KpiPeriod[]; rows: KpiEventRow[]; tests: DriverTests; direction: "up" | "down" | null };
-export type KpiPayload = { symbol: string; drivers: KpiDriverResult[] };
+/** What the AI read in an event and the candidates it set aside for it (`gold.event_readings`). */
+export type EventReadingRow = { eventId: string; summary: string; basis: "text" | "title"; rejected: RejectedCandidate[] };
+export type KpiPayload = { symbol: string; drivers: KpiDriverResult[]; readings?: EventReadingRow[] };
 
 /** The confidence from the event table and the two tests, then its sentence cut to 15 words. */
 async function verdictOf(db: Db, complete: Complete, symbol: string, k: KpiCandidate, table: string, tests: string, notes: string | null): Promise<Verdict> {
@@ -449,25 +483,43 @@ export async function judgeKpis(db: Db, complete: Complete, symbol: string): Pro
   const catalog = await seriesCatalog(db, symbol);
   const [profile] = await db.select().from(gold.companyProfiles).where(eq(gold.companyProfiles.symbol, symbol));
   const company = `${symbol}${profile?.name ? ` (${profile.name})` : ""}${profile?.industry ? `, ${profile.industry}` : ""}. ${profile?.description ?? ""}`.trim();
-  const keys = [...catalog.values()].filter((s) => /^(line|hline|qline|metric|hmetric|qmetric):/.test(s.key)).map((s) => `${s.label} [${s.key}]`);
+  // Each stored series with the periods it covers: a figure renamed over the years shows as several keys, each a few years long.
+  const keys = [...catalog.values()].filter((s) => /^(line|hline|qline|metric|hmetric|qmetric):/.test(s.key)).map((s) => {
+    const periods = [...s.points.keys()].sort();
+    return `${s.label} [${s.key}] ${periods.length} periods, ${periods[0]?.slice(0, 7)} to ${periods.at(-1)?.slice(0, 7)}`;
+  });
   const docKey = fnv(releases.map((r) => r.id).join(","));
   const since = new Date(Date.now() - KPI_HISTORY_YEARS * 365.25 * DAY).toISOString().slice(0, 7);
   const bench = events[0]?.bench ?? moves[0]?.bench ?? "market";
   // Thierry's inputs on this ticker: in every prompt below, in no key.
   const notes = await notesText(db, symbol);
-  // Step A: every event whose week was a significant unbiased move (a release with its best pages, news and filings by title).
-  const moving = events.filter((e) => e.moveId !== null);
+  // Step A: every event the price made a significant unbiased move on (the day of, else the week after).
+  const moving = events.filter(eventMoved);
   const labels = new Map(moving.map((e, i) => [`M${i + 1}`, e.id]));
   const pagesOf = new Map(releases.map((r) => [r.id, r]));
+  // What each of them, and each results release, says: one stored sentence per event, from its text (a release: its
+  // results pages; a news article or filing: the text `event-texts` stored), else from its headline, said so.
+  const read = events.filter((e) => eventMoved(e) || e.kind === "release");
+  const material = await eventTexts(db, read);
+  for (const r of releases) if (r.pages.length) material.set(r.id, r.pages.map((p) => p.text).join("\n\n"));
+  const readings = await readEvents(db, complete, company, read, material);
+  const movedWords = (e: GoldDriverEvent) =>
+    e.bar == null
+      ? `the stock moved ${signedPct(e.reaction)} beyond the ${e.bench} in 5 trading days`
+      : e.basis === "day"
+        ? `the stock moved ${signedPct(e.dayReaction)} beyond the ${e.bench} on ${e.bar}, the day it first traded on it`
+        : `a quiet first day (${signedPct(e.dayReaction)}), then ${signedPct(e.reaction)} beyond the ${e.bench} over the ${e.weekDays} trading days from ${e.bar}`;
   const movingText = moving
     .map((e, i) => {
-      const head = `M${i + 1} ${e.day} ${KIND[e.kind]}: ${e.title.replace(/\s+/g, " ")} (the stock moved ${signedPct(e.reaction)} beyond the ${e.bench} in 5 trading days)`;
+      const reading = readings.get(e.id);
+      const head = `M${i + 1} ${e.day} ${kindWord(e)}: ${e.title.replace(/\s+/g, " ")} (${movedWords(e)})`;
+      const says = reading ? `  Says${reading.basis === "title" ? " (headline only, its text could not be read)" : ""}: ${reading.summary}` : null;
       const r = pagesOf.get(e.id);
-      return r ? [head, ...r.pages.map((p) => `  [M${i + 1} page ${p.page}]\n${p.text}`)].join("\n") : head;
+      return [head, ...(says ? [says] : []), ...(r ? r.pages.map((p) => `  [M${i + 1} page ${p.page}]\n${p.text}`) : [])].join("\n");
     })
     .join("\n\n");
   // No event came with a significant unbiased move: nothing to read, no candidate, no call.
-  const candidates = moving.length === 0 ? [] : await once(
+  const answer = moving.length === 0 ? { candidates: [], rejected: new Map<string, RejectedCandidate[]>() } : await once(
     db,
     complete,
     "kpi-candidates",
@@ -476,8 +528,9 @@ export async function judgeKpis(db: Db, complete: Complete, symbol: string): Pro
     `${CANDIDATES_QUESTION}: which price driver candidates for ${symbol}?`,
     CANDIDATES_SYSTEM,
     [`Company: ${company}`, "", "Stored series:", keys.join("\n") || "none", "", "Every event whose week was a significant unbiased price move, oldest first:", movingText || "none", ...withNotes(notes)].join("\n"),
-    (text) => parseCandidates(text, catalog, labels),
+    (text) => ({ candidates: parseCandidates(text, catalog, labels), rejected: parseRejected(text, labels) }),
   );
+  const candidates = answer.candidates;
   // Once per event: the announcements that carry a period's figures before its report.
   const announced = await announcementsOf(db, complete, events);
   const drivers: KpiDriverResult[] = [];
@@ -486,7 +539,7 @@ export async function judgeKpis(db: Db, complete: Complete, symbol: string): Pro
   for (const k of candidates) {
     if (k.kind !== "kpi") {
       // When a policy or industry fact changed: the events that change it, crossed with the price.
-      const changes = await judgeChanges(db, complete, symbol, company, k, events, notes);
+      const changes = await judgeChanges(db, complete, symbol, company, k, events, notes, readings);
       const rows = changeRows(events, changes, k.expected, moves);
       const tests = driverTests(rows, windowMoves);
       const verdict = await verdictOf(db, complete, symbol, k, tableText(rows, null, [], bench), testsText(tests, rows, windowMoves), notes);
@@ -523,7 +576,7 @@ export async function judgeKpis(db: Db, complete: Complete, symbol: string): Pro
     const last = [...periods].reverse().find((p) => p.change !== null);
     drivers.push({ ...k, ...verdict, measure: measured?.measure ?? null, periods, rows, tests, direction: last ? (last.change! >= 0 ? "up" : "down") : null });
   }
-  return { symbol, drivers };
+  return { symbol, drivers, readings: [...readings].map(([eventId, r]) => ({ eventId, summary: r.summary, basis: r.basis, rejected: answer.rejected.get(eventId) ?? [] })) };
 }
 
 export const kpiSource: Source = {
@@ -591,9 +644,15 @@ export async function promoteKpis(db: Db, fetches: BronzeFetch[]): Promise<numbe
         asOf: new Date(),
       };
     });
+    const read = (p.readings ?? []).map((r) => ({ id: r.eventId, symbol, summary: r.summary, basis: r.basis, rejected: r.rejected ?? [] }));
     await db.transaction(async (tx) => {
       await tx.delete(kpiDrivers).where(eq(kpiDrivers.symbol, symbol));
       if (rows.length) await tx.insert(kpiDrivers).values(rows);
+      // A payload from before the readings existed keeps what is stored.
+      if (p.readings) {
+        await tx.delete(eventReadings).where(eq(eventReadings.symbol, symbol));
+        for (let i = 0; i < read.length; i += 500) await tx.insert(eventReadings).values(read.slice(i, i + 500));
+      }
     });
     n += rows.length;
   }
@@ -602,7 +661,7 @@ export async function promoteKpis(db: Db, fetches: BronzeFetch[]): Promise<numbe
 
 export const kpiDriversDim: Dimension = {
   name: KPI_DIMENSION,
-  description: "Steps A and B (docs/architecture.md). A: every event whose week was a significant unbiased move is read by the AI, which deduces the Price Driver Candidates (a KPI, a repeatable policy or an industry fact); no fundamental-or-market filter on the moves. B: when each candidate changed (code for a KPI, AI for the others), each significant move and each significant change crossed (code), then the AI's confidence that it is a Price Driver: strong, weak or noise.",
+  description: "Steps A and B (docs/architecture.md). A: every event the price made a significant unbiased move on (the day it first traded on, else the week after) is read by the AI (one stored sentence of what it says), which deduces the Price Driver Candidates (a KPI, a repeatable policy, an industry fact or a named competitor) and says which it set aside; no fundamental-or-market filter on the moves. B: when each candidate changed (code for a KPI, AI for the others), each significant move and each significant change crossed (code), then the AI's confidence that it is a Price Driver: strong, weak or noise.",
   sources: [kpiSource],
   subjects: analysedSymbols,
   promote: async (db, fetches): Promise<PromoteResult> => ({ silverRowsBySource: { claude: await promoteKpis(db, fetches) } }),

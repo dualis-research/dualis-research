@@ -5,8 +5,9 @@ import type { StoredSeries } from "../analysis/series";
  * Step B of the architecture (docs/architecture.md), the code half: pure code over stored rows, the console may import it.
  * When a candidate changed: a KPI's value per period at the finest period it is reported (half years for a Hong Kong
  * company), each period's change on the same period a year earlier (whether it matters is the AI's assessment, index.ts).
- * Event by event: each event crossed with the candidate's changes and the significant unbiased 1-week moves; confirms /
- * invalidates / other cause / nothing, counted, no judgment. A significant unbiased move IS the price moving: no
+ * Event by event: each event crossed with the candidate's changes and its own price reaction (the day it first traded
+ * on; when that day was quiet, the week after: Thierry 2026-12-05); confirms / invalidates / other cause / nothing,
+ * counted, no judgment. A significant unbiased move IS the price moving: no
  * « fundamental or market? » verdict filters it (rejected, Kevin 2026-11-25).
  */
 
@@ -22,6 +23,14 @@ const FINEST: PeriodType[] = ["quarter", "half", "year"];
 const PREFIX: Record<PeriodType, string> = { quarter: "q", half: "h", year: "" };
 const GRAIN: Record<PeriodType, string> = { quarter: "quarters", half: "half years", year: "years" };
 const bare = (label: string) => label.replace(/ \((half-yearly|quarterly)\)$/, "");
+
+/**
+ * A KPI the company renamed over the years is stored under several keys (Water Oasis's services revenue: « Services
+ * segment », « Service segment », « Provision of treatment services »): `series` then lists them all, newest name first,
+ * joined by this separator, and they are read as ONE series (Thierry 2026-12-05: one change found in 10 years « can't be right »).
+ */
+export const CHAIN = " | ";
+export const chainKeys = (series: string) => series.split(CHAIN).map((k) => k.trim()).filter(Boolean);
 
 /** The series a key names at one period type: `metric:x` at half = `hmetric:x`; a key already at its grain stays. */
 function atGrain(catalog: Map<string, StoredSeries>, key: string, type: PeriodType): StoredSeries | undefined {
@@ -54,9 +63,17 @@ const apply = (a: number, op: string, b: number) => (op === "/" ? (b === 0 ? NaN
 export function measureKpi(catalog: Map<string, StoredSeries>, k: { series: string | null; approximation: string | null }, since: string): { measure: KpiMeasure; points: Map<string, number> } | null {
   const recent = (s: StoredSeries) => [...s.points.keys()].filter((p) => p >= since).length >= 2;
   if (k.series) {
+    const keys = chainKeys(k.series);
     for (const type of FINEST) {
-      const s = atGrain(catalog, k.series, type);
-      if (s && recent(s)) return { measure: { source: "series", label: `${bare(s.label)}, ${GRAIN[type]}`, periodType: type, unit: s.unit, currency: s.currency, providers: s.sources }, points: s.points };
+      const parts = keys.map((key) => atGrain(catalog, key, type)).filter((s): s is StoredSeries => !!s);
+      if (parts.length === 0) continue;
+      // One series over the years: a period two names both hold keeps the first listed (the newest name).
+      const points = new Map<string, number>();
+      for (const s of parts) for (const [p, v] of s.points) if (!points.has(p)) points.set(p, v);
+      const s = parts[0];
+      if ([...points.keys()].filter((p) => p >= since).length < 2) continue;
+      const names = parts.length > 1 ? ` (${parts.length} names over the years)` : "";
+      return { measure: { source: "series", label: `${bare(s.label)}${names}, ${GRAIN[type]}`, periodType: type, unit: s.unit, currency: s.currency, providers: [...new Set(parts.flatMap((x) => x.sources))].sort() }, points: parts.length > 1 ? points : s.points };
     }
     return null;
   }
@@ -112,19 +129,25 @@ export const periodEnd = endOf;
 
 /**
  * One row per event. The KPI is measured at the event that first disclosed a period (its report, or an
- * announcement before it, as the AI says; null elsewhere); the price at the event's own 5 trading days and the significant move it sits in.
+ * announcement before it, as the AI says; null elsewhere); the price at the event's own reaction (`moved`: the day of,
+ * else the week after) and the significant move it sits in.
  */
+/** Did the price move on this event, and which way. A row stored before 2026-12 has no reaction of its own: its move says. */
+function priceOf(e: GoldDriverEvent, direction: Map<string, "up" | "down">): { moved: boolean; up: boolean } {
+  if (e.bar != null) return { moved: e.moved != null, up: e.moved === "up" };
+  return { moved: e.moveId !== null, up: direction.get(e.moveId ?? "") === "up" };
+}
+const reactionOf = (e: GoldDriverEvent) => ({ bar: e.bar ?? null, dayReaction: e.dayReaction ?? null, dayZ: e.dayZ ?? null, weekDays: e.weekDays ?? null, basis: e.basis ?? null });
 export function eventRows(events: GoldDriverEvent[], periods: KpiPeriod[], expected: "up" | "down", moves: JudgedMove[]): KpiEventRow[] {
   const byRelease = new Map(periods.filter((p) => p.releaseId).map((p) => [p.releaseId!, p]));
   const direction = new Map(moves.map((m) => [m.id, m.direction]));
   return events.map((e) => {
     const p = byRelease.get(e.id);
     const kpiMoved = p ? (p.change === null ? null : p.significant) : null;
-    const priceMoved = e.moveId !== null;
+    const { moved: priceMoved, up: priceUp } = priceOf(e, direction);
     let result: KpiResult = priceMoved ? "other-cause" : "nothing";
     if (kpiMoved && p?.change != null) {
       const kpiUp = p.change > 0;
-      const priceUp = direction.get(e.moveId ?? "") === "up";
       result = priceMoved && kpiUp === (expected === "up" ? priceUp : !priceUp) ? "confirms" : "invalidates";
     }
     return {
@@ -143,6 +166,7 @@ export function eventRows(events: GoldDriverEvent[], periods: KpiPeriod[], expec
       stock: e.stock,
       reaction: e.reaction,
       z: e.z,
+      ...reactionOf(e),
       moveId: e.moveId,
       priceMoved,
       result,
@@ -162,20 +186,20 @@ export function changeRows(events: GoldDriverEvent[], changes: Map<string, Candi
   const direction = new Map(moves.map((m) => [m.id, m.direction]));
   return events.map((e) => {
     const c = changes.get(e.id);
-    const priceMoved = e.moveId !== null;
+    const { moved: priceMoved, up: priceUp } = priceOf(e, direction);
     let result: KpiResult = priceMoved ? "other-cause" : "nothing";
     if (c) {
-      const priceUp = direction.get(e.moveId ?? "") === "up";
       result = priceMoved && c.up === (expected === "up" ? priceUp : !priceUp) ? "confirms" : "invalidates";
     }
-    return { eventId: e.id, day: e.day, kind: e.kind, title: e.title, sourceId: e.sourceId, url: e.url, period: null, from: null, to: null, change: null, kpiWhy: c?.why ?? null, kpiMoved: c ? true : null, stock: e.stock, reaction: e.reaction, z: e.z, moveId: e.moveId, priceMoved, result, cite: null, changeUp: c ? c.up : null };
+    return { eventId: e.id, day: e.day, kind: e.kind, title: e.title, sourceId: e.sourceId, url: e.url, period: null, from: null, to: null, change: null, kpiWhy: c?.why ?? null, kpiMoved: c ? true : null, stock: e.stock, reaction: e.reaction, z: e.z, ...reactionOf(e), moveId: e.moveId, priceMoved, result, cite: null, changeUp: c ? c.up : null };
   });
 }
 
 /**
  * Step B's two tests, counted by code from the rows; the confidence is the AI's.
- * A = each significant change of the candidate: was the 1 week after it a significant unbiased move, the expected way?
- * B = each significant unbiased 1-week move: did the candidate change on the first day of that 1-week bar?
+ * A = each significant change of the candidate: did the price make a significant unbiased move on it (the day of, else
+ *     the week after), the expected way?
+ * B = each significant unbiased 1-week move: did the candidate change at an event of that move?
  */
 export function driverTests(rows: KpiEventRow[], moves: JudgedMove[]): DriverTests {
   const changed = rows.filter((r) => r.kpiMoved === true);

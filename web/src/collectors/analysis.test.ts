@@ -31,7 +31,7 @@ const PD_CASH = `${SYMBOL}:kpi:net-cash`;
 const answerOf = (side: "long" | "short", labels = ["P1", "P2"], confidence: Strength = "strong") => ({
   side,
   confidence,
-  sideWhy: side === "long" ? "The price sits a quarter under the fair value while sales dip." : "The price prices a recovery the figures do not show.",
+  sideWhy: side === "long" ? "Its earnings are priced a quarter under comparable companies while sales dip." : "The price prices a recovery the figures do not show.",
   narrative: "The market prices Worldex as a cyclical parts maker.",
   narrativeDetail: "Its margins held while sales dipped.",
   beliefs: [
@@ -128,7 +128,7 @@ describe("step C, the narrative: side, confidence and the Price Drivers that exp
     expect(await db.select().from(narratives)).toEqual([]);
   });
 
-  it("ONE call reads the price, the fair value and its range, Thierry's notes and the Price Drivers; it stores the side, the confidence and one belief ON each Price Driver that explains it", async () => {
+  it("ONE call reads the price, the P/E against comparable companies (no fair value), Thierry's notes and the Price Drivers; it stores the side, the confidence and one belief ON each Price Driver that explains it", async () => {
     await trustPriceDrivers();
     await seedNote(db, SYMBOL, "I see Worldex as mispriced on its cash pile.");
     // A news item of the year: the narrative never reads it (the Reversal does).
@@ -140,23 +140,24 @@ describe("step C, the narrative: side, confidence and the Price Drivers that exp
     expect(p).toContain("Measured as: Revenue, years.");
     expect(p).toContain("12 months to Dec-25: 291.80B KRW (-4.9% on a year earlier), a change that matters: sales fell 5%");
     expect(p).toContain("Confidence: strong. The stock trades on revenue.");
-    expect(p).toContain("Tests: A) of 2 significant changes, 2 were followed by a significant unbiased 1-week move the expected way, 0 were not; B) it changed on the first day of 2 of the 3 significant 1-week moves.");
+    expect(p).toContain("Tests: A) of 2 significant changes, the price made a significant unbiased move the expected way on 2 (the day of, else the week after), not on 0; B) it changed at an event of 2 of the 3 significant 1-week moves.");
     expect(p).not.toMatch(/fundamental week/);
     // Thierry's own view, an input the model weighs.
     expect(p).toContain("I see Worldex as mispriced on its cash pile.");
     expect(p).toContain("P2 [a company KPI, strong confidence] Net cash.");
     expect(p).not.toContain("Headcount");
-    // The price, the fair value (base, low, high) and how it moved; no news, no chart menu.
+    // The price and the earnings multiple against comparable companies, never a fair value (Thierry 2026-12-05); no news, no chart menu.
     expect(p).toContain("Quote: 30000 KRW");
-    expect(p).toContain("Fair value (weighted from several valuation methods): 40000 KRW, range 35000 to 46000");
-    expect(p).toContain("Fair value over time (base, range): 2026-10-01 38000 (33000.00 to 44000.00)");
+    expect(p).toContain("Earnings multiple against comparable listed companies");
+    expect(p).not.toMatch(/fair value/i);
+    expect(p).toContain("driversWhy");
     expect(p).not.toContain("Q3 results notice");
     expect(p).not.toContain("Stored chart series");
     expect(p).toContain('"side": "long" | "short"');
     expect(p).toContain('"confidence": "strong" | "weak" | "noise"');
     expect(p).toContain("one per Price Driver that EXPLAINS the narrative (among P1, P2; at least one)");
 
-    expect(await db.select().from(narratives)).toMatchObject([{ id: `${SYMBOL}:long`, side: "long", confidence: "strong", sideWhy: "The price sits a quarter under the fair value while sales dip.", text: "The market prices Worldex as a cyclical parts maker.", detail: "Its margins held while sales dipped." }]);
+    expect(await db.select().from(narratives)).toMatchObject([{ id: `${SYMBOL}:long`, side: "long", confidence: "strong", sideWhy: "Its earnings are priced a quarter under comparable companies while sales dip.", text: "The market prices Worldex as a cyclical parts maker.", detail: "Its margins held while sales dipped." }]);
     // One belief per Price Driver that explains it, on the Price Driver itself; the invented one is dropped; the noise candidate has none.
     const pds = await db.select().from(kpiDrivers).where(eq(kpiDrivers.symbol, SYMBOL));
     expect(Object.fromEntries(pds.map((k) => [k.name, k.marketBelief]))).toEqual({ Revenue: "The market believes chip makers will keep cutting parts orders.", "Net cash": "The market sees the net cash as idle.", Headcount: null });
@@ -282,7 +283,7 @@ describe("step C, the narrative: side, confidence and the Price Drivers that exp
     expect(sp).not.toContain("Headcount");
     const stored = await db.select().from(silver.judgments).where(eq(silver.judgments.subjectKind, "signal"));
     expect(stored).toMatchObject([{ subjectId: SYMBOL, verdict: "strong", reason: "Net cash turns: the buyback puts 10% of the idle cash to work." }]);
-    expect(stored[0].questionKey).toMatch(/^signal@v1:/);
+    expect(stored[0].questionKey).toMatch(/^signal@v2:/);
     const [s] = await db.select().from(signals).where(eq(signals.symbol, SYMBOL));
     // A pessimistic narrative turning = BUY, at step E's confidence; why = E's sentence; its ids = the events the leading Price Driver's reversal read.
     expect(s).toMatchObject({ signal: "BUY", strength: "strong", side: "long", fairValue: 40000, quote: 30000, evidenceIds: [buyback], why: "Net cash turns: the buyback puts 10% of the idle cash to work." });
@@ -422,7 +423,7 @@ describe("speed (Kevin 2026-11-06)", () => {
     expect(STAGES.flat().sort()).toEqual(DIMENSIONS.map((d) => d.name).sort());
     const at = (n: string) => STAGES.findIndex((s) => s.includes(n));
     for (const [before, after] of [["company-profile", "news"], ["price", "financials"], ["filings", "financials"], ["consensus", "peers"], ["peers", "valuation"], ["valuation", "analysis"], ["valuation", "market-reaction"], ["market-reaction", "kpi-drivers"], ["kpi-drivers", "analysis"], ["analysis", "kpi-reversal"], ["kpi-reversal", "signals"], ["price", "intraday-price"], ["intraday-price", "financials"], ["intraday-price", "market-reaction"], ["intraday-price", "signals"], ["signals", "signal-alerts"], ["signals", "stock-story"], ["market-reaction", "stock-story"]]) expect(at(before)).toBeLessThan(at(after));
-    expect(stagesFor(dimensionsFor("from:valuation")).map((s) => s.map((d) => d.name))).toEqual([["valuation"], ["market-reaction"], ["kpi-drivers"], ["analysis"], ["kpi-reversal"], ["signals"], ["signal-alerts", "stock-story"], ["emphasis"]]);
+    expect(stagesFor(dimensionsFor("from:valuation")).map((s) => s.map((d) => d.name))).toEqual([["valuation"], ["market-reaction"], ["event-texts"], ["kpi-drivers"], ["analysis"], ["kpi-reversal"], ["signals"], ["signal-alerts", "stock-story"], ["emphasis"]]);
     // ONE chain in the order of docs/architecture.md: common objects, A + B, C, D, E; nothing else beside them.
     expect(ON_DEMAND_DIMENSIONS).not.toContain("kpi-drivers");
     expect(dimensionsFor("core").map((d) => d.name)).toEqual(expect.arrayContaining(["kpi-drivers", "analysis", "kpi-reversal", "signals"]));

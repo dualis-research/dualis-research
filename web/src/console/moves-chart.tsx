@@ -141,7 +141,7 @@ export function MovesChart({ symbol, price, indexName, arrows, height = 280 }: {
       <ol className="flex flex-col">
         {arrows.map((a) => (
           <li key={a.id}>
-            <Link href={moveHref(a.id)} scroll={false} className="-mx-2 grid grid-cols-[2rem_11.5rem_4rem_1fr] items-baseline gap-x-3 rounded-md px-2 py-1.5 text-sm transition-colors hover:bg-kumo-tint">
+            <Link href={moveHref(a.id)} scroll={false} className="-mx-2 grid grid-cols-[2rem_11.5rem_4rem_1fr] items-baseline gap-x-3 rounded-md px-2 py-1.5 text-sm my-0.5 bg-kumo-tint/50 transition-colors hover:bg-kumo-tint">
               <span className="inline-flex items-center gap-0.5 font-semibold tabular" style={{ color: tone[a.direction] }}>
                 {a.direction === "up" ? <ArrowUpIcon size={12} weight="bold" aria-hidden /> : <ArrowDownIcon size={12} weight="bold" aria-hidden />}
                 {a.n}

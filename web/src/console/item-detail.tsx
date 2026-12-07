@@ -2,12 +2,12 @@ import { ArrowSquareOutIcon, ArrowsDownUpIcon, BuildingsIcon, CalculatorIcon, Ch
 import { KTable, KTableBody, KTableCell, KTableHead, KTableHeader, KTableRow } from "@/console/kumo";
 import Link from "@/console/link";
 import { getPriceMove, getStoryEpisode, getValuation } from "./analysis-queries";
-import { CAUSE_WORD } from "./story-chart";
+import { CAUSE_WORD } from "./story-words";
 import { ArticleBody } from "./article";
 import { MethodsTable, RangeCards, ValuationField } from "./valuation-ui";
 import { fairValueDetail, kpiDetail, priceDetail } from "./board-queries";
-import { kpiDriver } from "./kpi-queries";
-import { DriverProof, EventTitle } from "./proof";
+import { eventReadingsOf, kpiDriver, kpiDriversOf } from "./kpi-queries";
+import { DriverProof, EventLine, keptByEvent, type Readings } from "./proof";
 import { itemHref, metricLabel } from "./analysis";
 import { DriverExhibit, ExhibitChart } from "./driver-chart";
 import { formatUnit } from "./exhibit-format";
@@ -20,6 +20,7 @@ import { documentPageDetail } from "./document-queries";
 import { DocumentPageText, docItemId, openAt, parseDocItem } from "./document-page";
 import type { PeerRow } from "@/db/schema/valuation";
 import { Rich } from "./rich";
+import { ROW_LINK } from "./row-shade";
 
 /**
  * Level C: the detail of one item of the analysis (`?item=` on the Analysis page): what it says and its chart. Where a
@@ -123,11 +124,17 @@ async function priceItem(symbol: string): Promise<ItemView | null> {
   };
 }
 
+/** What step A read in each event of the ticker, and the candidates it kept per event. */
+async function readingsOf(symbol: string): Promise<Readings> {
+  const [read, kpis] = await Promise.all([eventReadingsOf(symbol), kpiDriversOf(symbol)]);
+  return { read, kept: keptByEvent(kpis) };
+}
+
 const signed = (x: number | null) => (x === null ? "n/a" : `${x >= 0 ? "+" : ""}${(x * 100).toFixed(1)}%`);
 
 /** A significant unbiased 1-week move: the move, then the events whose week it was (what step A reads), each opening its source. */
 async function moveItem(symbol: string, id: string): Promise<ItemView | null> {
-  const r = await getPriceMove(id);
+  const [r, readings] = await Promise.all([getPriceMove(id), readingsOf(symbol)]);
   if (!r || r.move.symbol !== symbol) return null;
   const { move: m, events } = r;
   const span = m.startDay === m.endDay ? day(m.startDay) : `${day(m.startDay)} to ${day(m.endDay)}`;
@@ -150,10 +157,7 @@ async function moveItem(symbol: string, id: string): Promise<ItemView | null> {
             {events.length ? (
               <ul className="flex flex-col">
                 {events.map((e) => (
-                  <li key={e.id} className="border-b border-kumo-hairline py-2 text-sm text-kumo-default last:border-b-0">
-                    {`${day(e.day)} · `}
-                    <EventTitle symbol={symbol} e={e} />
-                  </li>
+                  <EventLine key={e.id} symbol={symbol} e={e} readings={readings} candidates />
                 ))}
               </ul>
             ) : (
@@ -168,7 +172,7 @@ async function moveItem(symbol: string, id: string): Promise<ItemView | null> {
 
 /** Step F: one episode of the story of the stock, its sentence first, then the moves it covers and the events it rests on. */
 async function storyItem(symbol: string, id: string): Promise<ItemView | null> {
-  const r = await getStoryEpisode(id);
+  const [r, readings] = await Promise.all([getStoryEpisode(id), readingsOf(symbol)]);
   if (!r || r.episode.symbol !== symbol) return null;
   const { episode: e, moves, events } = r;
   const span = e.startDay === e.endDay ? day(e.startDay) : `${day(e.startDay)} to ${day(e.endDay)}`;
@@ -177,7 +181,13 @@ async function storyItem(symbol: string, id: string): Promise<ItemView | null> {
     subtitle: `${span} · ${CAUSE_WORD[e.cause]}`,
     body: (
       <>
-        <p className="text-xl leading-snug text-kumo-strong">{e.summary}</p>
+        <p className="text-xl leading-snug text-kumo-strong"><Rich text={e.summary} /></p>
+        {e.rationale && (
+          <p className="text-base leading-relaxed text-kumo-default">
+            <span className="font-semibold text-kumo-strong">Why it moved this stock: </span>
+            <Rich text={e.rationale} />
+          </p>
+        )}
         <Drawers>
           <Drawer icon={<ArrowsDownUpIcon size={16} aria-hidden />} title={`The price · ${signed(e.returnPct)}`}>
             <FactList>
@@ -187,7 +197,7 @@ async function storyItem(symbol: string, id: string): Promise<ItemView | null> {
             <ul className="flex flex-col">
               {moves.map((m) => (
                 <li key={m.id} className="border-b border-kumo-hairline py-2 text-sm last:border-b-0">
-                  <Link href={itemHref(symbol, `move:${m.id}`)} scroll={false} className="hover:text-kumo-link">
+                  <Link href={itemHref(symbol, `move:${m.id}`)} scroll={false} className={`-mx-2 block rounded-md px-2 py-1 ${ROW_LINK}`}>
                     {`${m.startDay === m.endDay ? day(m.startDay) : `${day(m.startDay)} to ${day(m.endDay)}`}: ${signed(m.abnormal)} beyond the ${m.bench} ›`}
                   </Link>
                 </li>
@@ -198,10 +208,7 @@ async function storyItem(symbol: string, id: string): Promise<ItemView | null> {
             {events.length ? (
               <ul className="flex flex-col">
                 {events.map((ev) => (
-                  <li key={ev.id} className="border-b border-kumo-hairline py-2 text-sm text-kumo-default last:border-b-0">
-                    {`${day(ev.day)} · `}
-                    <EventTitle symbol={symbol} e={ev} />
-                  </li>
+                  <EventLine key={ev.id} symbol={symbol} e={ev} readings={readings} />
                 ))}
               </ul>
             ) : (

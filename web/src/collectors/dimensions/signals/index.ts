@@ -60,12 +60,12 @@ export function driversAgainst<T extends ReversingDriver>(side: ThesisSide, driv
  * step D (each Price Driver's continuation, reversal or noise), is the narrative turning? strong | weak | noise.
  * The Signal is its output: a pessimistic narrative turning = BUY, an optimistic one = SELL, at that confidence.
  */
-export const SIGNAL_QUESTION = "signal@v1";
+export const SIGNAL_QUESTION = "signal@v2";
 export const SIGNAL_SUBJECT_KIND = "signal";
 export type Turning = { strength: Strength; why: string | null; kpiDriverId: string | null };
 
 export const SIGNAL_SYSTEM = [
-  "You are the equity research associate of a small-cap long/short analyst. The market tells ONE story about a stock, the narrative, with its side: long = a PESSIMISTIC story (the stock sits below its fair value), short = an OPTIMISTIC story (above it). His edge: catch the moment that narrative TURNS, before the price does.",
+  "You are the equity research associate of a small-cap long/short analyst. The market tells ONE story about a stock, the narrative, with its side: long = a PESSIMISTIC story (the market prices its earnings below comparable companies), short = an OPTIMISTIC story (above them). His edge: catch the moment that narrative TURNS, before the price does.",
   "You are given the narrative, how confidently the market is thought to hold it, and each Price Driver of the stock: how confident we are that the price trades on it, what the market believes about it, and its latest reading against the narrative: in reversal against it (weak or strong), in continuation of it (weak or strong), or noise, with whether the change lasts, how big it is and how much the price already moved.",
   "Question: is the narrative turning? Weigh it as the analyst would: a reversal on the Price Driver the story rests on most says more than one on a side driver; Price Drivers in continuation pull the other way; a reversal the price has fully moved on is no longer ahead of the market; a narrative held with weak confidence turns less surely than one held with strong confidence. Decide yourself, never by counting.",
   "turning = strong (the narrative is clearly turning: act), weak (it may be turning: watch), noise (it is not, or nothing says so). lead = the label of the Price Driver whose reversal carries the turn, copied exactly, null when turning is noise. why = ONE plain sentence of at most 20 words a reader understands at once, naming that Price Driver and its figure. No fair value, no rating, no horizon.",

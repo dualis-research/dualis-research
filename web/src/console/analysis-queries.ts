@@ -143,7 +143,7 @@ export async function getStoryEpisode(id: string) {
     episode.moveIds.length ? db.select().from(priceMoves).where(inArray(priceMoves.id, episode.moveIds)).orderBy(asc(priceMoves.startDay)) : [],
     episode.eventIds.length ? db.select().from(driverEvents).where(inArray(driverEvents.id, episode.eventIds)).orderBy(asc(driverEvents.day), asc(driverEvents.id)) : [],
   ]);
-  return { episode, moves, events };
+  return { episode: await withBold(episode), moves, events };
 }
 
 export async function getPriceMove(id: string) {

@@ -13,18 +13,24 @@ import { day } from "./format";
 import { openPanel } from "./item-nav";
 import { itemHref } from "./item-href";
 import Link from "./link";
+import { ROW_LINK } from "./row-shade";
 import { usePageDark } from "./use-page-dark";
 import { COLOR } from "@/design/tokens";
+import { CAUSE_WORD } from "./story-words";
 
 echarts.use([LineChart, ScatterChart, GridComponent, MarkAreaComponent, DataZoomComponent, AriaComponent, CanvasRenderer]);
 
 export type StoryEpisodeView = { id: string; startDay: string; endDay: string; cause: "company" | "industry" | "macro"; title: string; returnPct: number | null; bench: string; benchReturn: number | null };
 
-export const CAUSE_WORD = { company: "Company", industry: "Industry", macro: "Macro" } as const;
 const toneOf = (e: StoryEpisodeView, dark: boolean) => ((e.returnPct ?? 0) >= 0 ? COLOR.long : COLOR.short)[dark ? "dark" : "light"];
 const pct = (x: number | null) => (x === null ? "n/a" : `${x >= 0 ? "+" : ""}${(x * 100).toFixed(0)}%`);
-/** Boxes sit on 2 rows above the price and 2 below, in turn, so neighbours never cover each other. */
-const ROWS = [0.9, 0.62, -0.62, -0.9] as const;
+/**
+ * Boxes sit on 3 rows above the price and 3 below, in turn, so neighbours never cover each other; the time axis runs
+ * past the last close (and before the first) so a box of the latest episode is never cut (Thierry 2026-12-05).
+ */
+const ROWS = [1, 0.72, 0.44, -0.44, -0.72, -1] as const;
+const PAD_AFTER = 0.12;
+const PAD_BEFORE = 0.05;
 const DOWN = "path://M0,0 L10,0 L5,8 Z";
 const UP = "path://M5,0 L10,8 L0,8 Z";
 
@@ -45,8 +51,8 @@ export function StoryChart({ symbol, price, episodes, height = 460 }: { symbol: 
   const hi = values.length ? Math.max(...values) : 1;
   const span = hi - lo || hi || 1;
   // Room above and below the line for the boxes.
-  const yMin = lo - span * 0.75;
-  const yMax = hi + span * 0.75;
+  const yMin = lo - span * 1.15;
+  const yMax = hi + span * 1.15;
   const mid = (lo + hi) / 2;
   const href = (id: string) => itemHref(symbol, `story:${id}`);
   const open = (id: string) => {
@@ -54,11 +60,13 @@ export function StoryChart({ symbol, price, episodes, height = 460 }: { symbol: 
     if (!openPanel(h)) router.push(h, { scroll: false });
   };
   const at = (d: string) => Date.parse(`${d}T00:00:00Z`);
+  const t0 = price[0] ? at(price[0].date) : 0;
+  const t1 = price.at(-1) ? at(price.at(-1)!.date) : 0;
   const boxes = episodes.map((e, i) => {
     const row = ROWS[i % ROWS.length];
     const above = row > 0;
     return {
-      value: [(at(e.startDay) + at(e.endDay)) / 2, mid + row * (span / 2 + span * 0.55)],
+      value: [(at(e.startDay) + at(e.endDay)) / 2, mid + row * (span / 2 + span * 0.6)],
       id: e.id,
       symbol: above ? DOWN : UP,
       symbolSize: [10, 8],
@@ -68,7 +76,7 @@ export function StoryChart({ symbol, price, episodes, height = 460 }: { symbol: 
         position: above ? "top" : "bottom",
         distance: 4,
         formatter: `{n|${i + 1}} ${e.title}`,
-        width: 150,
+        width: 132,
         overflow: "break",
         lineHeight: 14,
         padding: [4, 6],
@@ -90,8 +98,8 @@ export function StoryChart({ symbol, price, episodes, height = 460 }: { symbol: 
     grid: { left: 56, right: 24, top: 16, bottom: 64 },
     xAxis: {
       type: "time",
-      min: price[0] ? at(price[0].date) : undefined,
-      max: price.at(-1) ? at(price.at(-1)!.date) : undefined,
+      min: price.length ? t0 - (t1 - t0) * PAD_BEFORE : undefined,
+      max: price.length ? t1 + (t1 - t0) * PAD_AFTER : undefined,
       axisLine: { lineStyle: { color: ink.axis } },
       axisTick: { show: false },
       axisLabel: text,
@@ -160,7 +168,7 @@ export function StoryList({ symbol, episodes }: { symbol: string; episodes: Stor
     <ol className="flex flex-col">
       {episodes.map((e, i) => (
         <li key={e.id}>
-          <Link href={itemHref(symbol, `story:${e.id}`)} scroll={false} className="-mx-2 grid grid-cols-[2rem_11.5rem_4.5rem_4rem_1fr] items-baseline gap-x-3 rounded-md px-2 py-1.5 text-sm transition-colors hover:bg-kumo-tint">
+          <Link href={itemHref(symbol, `story:${e.id}`)} scroll={false} className={`-mx-2 my-0.5 grid grid-cols-[2rem_11.5rem_4.5rem_4rem_1fr_auto] items-baseline gap-x-3 rounded-md px-2 py-1.5 text-sm ${ROW_LINK}`}>
             <span className="font-semibold tabular" style={{ color: toneOf(e, false) }}>
               {i + 1}
             </span>
@@ -170,6 +178,7 @@ export function StoryList({ symbol, episodes }: { symbol: string; episodes: Stor
               {pct(e.returnPct)}
             </span>
             <span className="text-kumo-default">{e.title}</span>
+            <span aria-hidden className="text-kumo-subtle">›</span>
           </Link>
         </li>
       ))}

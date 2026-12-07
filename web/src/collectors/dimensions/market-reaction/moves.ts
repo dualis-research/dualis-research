@@ -99,38 +99,61 @@ function betaOf(ys: number[], xs: number[]): number | null {
   return Math.min(2, Math.max(0, cov / vx));
 }
 
+/** One stretch of trading days measured against the index: the stock's return, the index's, beta, the move once the market is taken out, its z. */
+export type Measure = { stock: number; bench: number | null; beta: number; reaction: number; z: number | null };
+
 /**
- * Every 5-trading-day window of a stock, oldest first, each against its local index: the window starting on day i runs
- * from the close of day i-1 to the close of day i+4. Bars sorted oldest first, positive closes, one unit per series.
+ * The measuring tool every window shares: `measure(i, n)` = the `n` trading days starting on day i (from the close of
+ * day i-1 to the close of day i+n-1), the market taken out, and how unusual that is against the stock's own cleaned
+ * n-day moves of the trailing year (every one that ENDED before day i). Null past the last stored close.
  */
-export function moveWindows(bars: Bar[], bench: Bar[]): MoveWindow[] {
+export function measurer(bars: Bar[], bench: Bar[]): (i: number, n: number) => Measure | null {
   const at = benchOnOrBefore(bench);
   const b = bars.map((x) => at(x.date));
   const ret = bars.map((x, i) => (i > 0 && bars[i - 1].close > 0 ? x.close / bars[i - 1].close - 1 : null));
   const bret = bars.map((_, i) => (i > 0 && b[i] && b[i - 1] ? b[i]! / b[i - 1]! - 1 : null));
   const span = (from: number, to: number) => ({ stock: bars[to].close / bars[from].close - 1, bench: b[to] && b[from] ? b[to]! / b[from]! - 1 : null });
-  const out: MoveWindow[] = [];
-  for (let i = 1; i + MOVE_DAYS - 1 < bars.length; i++) {
-    const ys: number[] = [];
-    const xs: number[] = [];
-    for (let j = Math.max(1, i - MOVE_WINDOW_DAYS); j < i; j++) {
-      if (ret[j] !== null && bret[j] !== null) {
-        ys.push(ret[j]!);
-        xs.push(bret[j]!);
+  const betas = new Map<number, number>();
+  const betaAt = (i: number) => {
+    let beta = betas.get(i);
+    if (beta === undefined) {
+      const ys: number[] = [];
+      const xs: number[] = [];
+      for (let j = Math.max(1, i - MOVE_WINDOW_DAYS); j < i; j++) {
+        if (ret[j] !== null && bret[j] !== null) {
+          ys.push(ret[j]!);
+          xs.push(bret[j]!);
+        }
       }
+      betas.set(i, (beta = betaOf(ys, xs) ?? 1));
     }
-    const beta = betaOf(ys, xs) ?? 1;
+    return beta;
+  };
+  return (i, n) => {
+    if (i < 1 || n < 1 || i + n - 1 >= bars.length) return null;
+    const beta = betaAt(i);
     const clean = (from: number, to: number) => {
       const s = span(from, to);
       return s.stock - beta * (s.bench ?? 0);
     };
-    // The stock's usual 5-day move: every window that ENDED before this one starts, over the trailing year.
     const past: number[] = [];
-    for (let j = Math.max(1, i - MOVE_WINDOW_DAYS); j + MOVE_DAYS - 1 < i; j++) past.push(clean(j - 1, j + MOVE_DAYS - 1));
-    const s = span(i - 1, i + MOVE_DAYS - 1);
+    for (let j = Math.max(1, i - MOVE_WINDOW_DAYS); j + n - 1 < i; j++) past.push(clean(j - 1, j + n - 1));
+    const s = span(i - 1, i + n - 1);
     const reaction = s.stock - beta * (s.bench ?? 0);
     const unit = past.length >= MOVE_MIN_DAYS ? sd(past) : 0;
-    out.push({ i, first: bars[i].date, end: bars[i + MOVE_DAYS - 1].date, stock: s.stock, bench: s.bench, beta, reaction, z: unit > 0 ? reaction / unit : null });
+    return { stock: s.stock, bench: s.bench, beta, reaction, z: unit > 0 ? reaction / unit : null };
+  };
+}
+
+/**
+ * Every 5-trading-day window of a stock, oldest first, each against its local index: the window starting on day i runs
+ * from the close of day i-1 to the close of day i+4. Bars sorted oldest first, positive closes, one unit per series.
+ */
+export function moveWindows(bars: Bar[], bench: Bar[], measure = measurer(bars, bench)): MoveWindow[] {
+  const out: MoveWindow[] = [];
+  for (let i = 1; i + MOVE_DAYS - 1 < bars.length; i++) {
+    const m = measure(i, MOVE_DAYS)!;
+    out.push({ i, first: bars[i].date, end: bars[i + MOVE_DAYS - 1].date, ...m });
   }
   return out;
 }
@@ -203,4 +226,77 @@ export function findMoves(symbol: string, bars: Bar[], bench: Bar[], benchName: 
 export function moveOf(moves: Pick<PriceMove, "id" | "startDay" | "lastStart">[], w: MoveWindow | null): string | null {
   if (!w) return null;
   return moves.find((m) => w.first >= m.startDay && w.first <= m.lastStart)?.id ?? null;
+}
+
+/**
+ * An event's own price reaction (Thierry, call 2026-12-05). `day` = the first trading bar after the event came out
+ * (« the day of »: the same day's bar, the next one when it came out after the close), measured alone. `week` = the
+ * trading days from that bar on, 5 at most, cut before the bar of the next COMPANY event that itself moved the price on
+ * its day (another fact of the business inside the week would bias it). A significant day counts and the week after is
+ * not looked at (« if it moves significantly on the day of, disregard the week following »); a quiet day leaves the week
+ * to say whether the market reacted late.
+ */
+export type EventReaction = {
+  /** Index and date of the day-of bar, and the last bar of the week measured. */
+  i: number;
+  bar: string;
+  weekEnd: string;
+  weekDays: number;
+  day: Measure;
+  week: Measure;
+  /** Which measure counted as a significant move, and its direction; null = the price did not move on this event. */
+  basis: "day" | "week" | null;
+  moved: "up" | "down" | null;
+};
+
+const isSignificant = (m: Measure | null) => !!m && m.z !== null && Math.abs(m.z) >= MOVE_Z;
+
+/** Index of the first bar on or after `day` (null past the last one). */
+export function barOnOrAfter(bars: Bar[], day: string): number | null {
+  let lo = 0;
+  let hi = bars.length - 1;
+  let out: number | null = null;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (bars[mid].date >= day) {
+      out = mid;
+      hi = mid - 1;
+    } else lo = mid + 1;
+  }
+  return out;
+}
+
+/**
+ * Each event's reaction, in the order given. `events` = the trading day each came out for (`tradingDay`) and whether it is
+ * a company event (a release, a filing, news on the company itself): only those can cut another event's week.
+ */
+export function eventReactions(bars: Bar[], bench: Bar[], events: { tradingDay: string; company: boolean }[], measure = measurer(bars, bench)): (EventReaction | null)[] {
+  const at = events.map((e) => barOnOrAfter(bars, e.tradingDay));
+  const day = new Map<number, Measure | null>();
+  const dayAt = (i: number) => {
+    if (!day.has(i)) day.set(i, measure(i, 1));
+    return day.get(i)!;
+  };
+  // The bars on which a company event came out and the price made a significant move that very day.
+  const cutters = [...new Set(events.flatMap((e, k) => (e.company && at[k] !== null && isSignificant(dayAt(at[k]!)) ? [at[k]!] : [])))].sort((a, b) => a - b);
+  return events.map((_, k) => {
+    const i = at[k];
+    if (i === null || i < 1) return null;
+    const d = dayAt(i);
+    if (!d) return null;
+    const cut = cutters.find((c) => c > i);
+    const last = Math.min(i + MOVE_DAYS - 1, bars.length - 1, cut === undefined ? Infinity : cut - 1);
+    const weekDays = last - i + 1;
+    const week = measure(i, weekDays)!;
+    const basis = isSignificant(d) ? ("day" as const) : isSignificant(week) ? ("week" as const) : null;
+    const counted = basis === "day" ? d : basis === "week" ? week : null;
+    return { i, bar: bars[i].date, weekEnd: bars[last].date, weekDays, day: d, week, basis, moved: counted ? (counted.reaction >= 0 ? "up" : "down") : null };
+  });
+}
+
+/** The significant move an event's counted reaction sits in: the first one of the same direction that overlaps its bars, else null. */
+export function moveOfReaction(moves: Pick<PriceMove, "id" | "startDay" | "endDay" | "direction">[], r: EventReaction | null): string | null {
+  if (!r || !r.moved) return null;
+  const end = r.basis === "day" ? r.bar : r.weekEnd;
+  return moves.find((m) => m.direction === r.moved && m.startDay <= end && m.endDay >= r.bar)?.id ?? null;
 }

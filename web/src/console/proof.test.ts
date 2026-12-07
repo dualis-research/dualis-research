@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import type { GoldDriverEvent, GoldKpiDriver, KpiEventRow } from "@/db/schema/analysis";
 import { moveArrows, NO_EVENT } from "./move-arrows";
+import { NO_REACTION } from "@/test/price-drivers";
 
 vi.mock("@/console/link", () => ({ default: ({ href, children, className }: { href: string; children: React.ReactNode; className?: string }) => createElement("a", { href, className }, children) }));
 vi.mock("@/console/moves-chart", () => ({ MovesChart: () => createElement("div", null, "chart") }));
@@ -14,7 +15,7 @@ vi.mock("@/console/kpi-queries", () => ({ proofData: async () => null }));
 
 const S = "1161.HK";
 const move = (id: string, startDay: string, direction: "up" | "down") => ({ id, startDay, endDay: startDay, direction, abnormal: direction === "up" ? 0.11 : -0.09, bench: "Hang Seng" });
-const event = (id: string, kind: GoldDriverEvent["kind"], day: string, title: string, moveId: string | null): GoldDriverEvent => ({ id: `${S}|${kind}:${id}`, symbol: S, kind, sourceId: id, day, title, url: "https://example.com/" + id, stock: 0.1, benchReturn: 0, beta: 1, reaction: 0.1, z: 2.5, bench: "Hang Seng", moveId, rebuiltAt: new Date() });
+const event = (id: string, kind: GoldDriverEvent["kind"], day: string, title: string, moveId: string | null): GoldDriverEvent => ({ id: `${S}|${kind}:${id}`, symbol: S, kind, sourceId: id, day, title, url: "https://example.com/" + id, stock: 0.1, benchReturn: 0, beta: 1, reaction: 0.1, z: 2.5, bench: "Hang Seng", moveId, rebuiltAt: new Date(), ...NO_REACTION });
 const events = [event("n1", "news", "2025-01-14", "Lunar New Year bookings full", "w1"), event("n2", "news", "2025-04-09", "Hong Kong retail sector under pressure", "w2")];
 const arrows = moveArrows([move("w1", "2025-01-08", "up"), move("w2", "2025-04-08", "down"), move("w3", "2026-08-06", "up")], events);
 const row = (e: GoldDriverEvent, kpiMoved: boolean | null, priceMoved: boolean, result: KpiEventRow["result"]): KpiEventRow => ({ eventId: e.id, day: e.day, kind: e.kind, title: e.title, sourceId: e.sourceId, url: e.url, period: null, from: null, to: null, change: null, kpiWhy: kpiMoved ? "rents rose" : null, kpiMoved, stock: e.stock, reaction: e.reaction, z: e.z, moveId: e.moveId, priceMoved, result, cite: null, changeUp: kpiMoved ? true : null });
@@ -42,9 +43,9 @@ const kpis = [
   // A weak driver the judge reads in weak CONTINUATION of the story, its own figure still falling; the narrative does not rest on it.
   kpi(3, "Hong Kong revenue", "kpi", "weak", { reversal: { intrinsic: { state: "continuing-to-fall", period: null, why: "Revenue fell again." }, leading: { probability: "none", why: "Nothing recent.", events: [] }, strength: "weak", direction: "down", why: "Revenue keeps falling, as the market assumes.", side: "long", stance: "with", turn: null } }),
 ];
-const narrative = { side: "long" as const, confidence: "strong" as const, text: "The market prices Water Oasis as a flat, mature chain.", detail: "Profit halved while rents rose.", sideWhy: "The price sits a third under the fair value while profit halved.", beliefs: [{ id: `${S}:kpi:2`, name: "Net income", belief: "The market assumes profit stays stuck after the rent shock." }] };
+const narrative = { side: "long" as const, confidence: "strong" as const, text: "The market prices Water Oasis as a flat, mature chain.", detail: "Profit halved while rents rose.", driversWhy: "Net income explains most of its big moves.", sideWhy: "The price sits a third under the fair value while profit halved.", beliefs: [{ id: `${S}:kpi:2`, name: "Net income", belief: "The market assumes profit stays stuck after the rent shock." }] };
 const signal = { signal: "BUY" as const, strength: "strong" as const, why: "Net income is turning up: profit nearly doubled.", evidenceIds: [events[0].id], since: new Date("2026-11-20T00:00:00Z") };
-const data = { events, arrows, kpis, narrative, signal, chart: { price: [], beta: 1, indexName: "Hang Seng", windowEnd: (d: string) => d }, industryNews: new Set(["n2"]), reversalSince: new Map<string, Date | null>(), story: [{ id: `${S}:2024-05-13`, startDay: "2024-05-13", endDay: "2024-06-03", cause: "company" as const, title: "Profit warning on mainland stores", returnPct: -0.3, bench: "Hang Seng", benchReturn: -0.01 }] };
+const data = { events, arrows, kpis, narrative, signal, chart: { price: [], beta: 1, indexName: "Hang Seng", windowEnd: (d: string) => d }, industryNews: new Set(["n2"]), reversalSince: new Map<string, Date | null>(), read: new Map(), story: [{ id: `${S}:2024-05-13`, startDay: "2024-05-13", endDay: "2024-06-03", cause: "company" as const, title: "Profit warning on mainland stores", returnPct: -0.3, bench: "Hang Seng", benchReturn: -0.01 }] };
 
 describe("the analysis of a stock on screen: steps A to E", async () => {
   const { ProofView, ConfidenceBody, ReversalBody } = await import("./proof");
@@ -75,7 +76,7 @@ describe("the analysis of a stock on screen: steps A to E", async () => {
     expect(html).toContain("3 moves");
     expect(html).toContain("2 of 3 moves with an event");
     // An industry news is a valid event of its move, shown as such; a move with no stored event says so.
-    expect(html).toContain("Industry: ");
+    expect(html).toContain("Industry</span>");
     expect(html).toContain("Hong Kong retail sector under pressure");
     expect(html).toContain(NO_EVENT);
     expect(html).toContain("Industry · Read in events · read in 1 event of a significant move");
@@ -84,14 +85,14 @@ describe("the analysis of a stock on screen: steps A to E", async () => {
 
   it("B: a candidate's sentence on top, then the two tests, on every significant move", () => {
     const one = renderToStaticMarkup(createElement(ConfidenceBody, { symbol: S, k: kpis[0], arrows }));
-    expect(one.indexOf("Commercial rent levels reason.")).toBeLessThan(one.indexOf(`Each big change in ${kpis[0].name}: did the stock make a significant move (market removed) the week after?`));
+    expect(one.indexOf("Commercial rent levels reason.")).toBeLessThan(one.indexOf(`Each big change in ${kpis[0].name}: did the stock make a significant move (market removed) on the day of, or else the week after?`));
     // The level sits in the drawer title only, never twice.
     expect(one).not.toContain("Noise");
     expect(one).toContain("1 of 1");
-    expect(one).toContain(`Each significant 1-week stock move (market removed): did ${kpis[0].name} change on its first day?`);
+    expect(one).toContain(`Each significant 1-week stock move (market removed): did ${kpis[0].name} change at one of its events?`);
     expect(one).toContain("1 of 3");
     expect(one).toContain("Followed");
-    expect(one).toContain("significant move 2");
+    expect(one).toContain("a significant move · move 2");
     expect(one).not.toMatch(/fundamental|Market week|C · /);
   });
 
@@ -167,6 +168,9 @@ describe("step F, the story of the stock, last (Thierry 2026-11-26)", async () =
   const { ProofView } = await import("./proof");
   it("closes the analysis with its episodes, each title in words", () => {
     const html = renderToStaticMarkup(createElement(ProofView, { symbol: S, data }));
+    // ONE tag, the strength inside (Thierry 2026-12-05), and why these events are the ones shown.
+    expect(html).toContain("Strong BUY");
+    expect(html).toContain("The events read as the leading indicator of");
     expect(html.indexOf("F · Stock story")).toBeGreaterThan(html.indexOf("E · Signal"));
     expect(html).toContain("1 episode");
     expect(html).toContain("Profit warning on mainland stores");

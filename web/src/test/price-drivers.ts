@@ -69,3 +69,6 @@ export async function setReversal(db: Db, symbol: string, r: DriverReversal): Pr
 export async function seedNote(db: Db, symbol: string, text: string, id = `note-${symbol}-${text.length}`): Promise<void> {
   await db.insert(goldThierryInputs).values({ id, kind: "view", scope: "ticker", symbol, company: null, onWatchlist: true, text, fileName: null, saidAt: new Date("2026-11-20T08:00:00Z"), pushedAt: new Date("2026-11-20T08:01:00Z") });
 }
+
+/** A stored event from before each event carried its own reaction (the day of, the week after): its move alone says whether the price moved. */
+export const NO_REACTION = { scope: null, at: null, bar: null, dayStock: null, dayReaction: null, dayZ: null, weekDays: null, weekEnd: null, basis: null, moved: null } as const;

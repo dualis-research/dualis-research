@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { driverEvents, priceMoves, stockStory } from "@/db/schema/analysis";
+import { driverEvents, eventReadings, priceMoves, stockStory } from "@/db/schema/analysis";
 import * as gold from "@/db/schema/gold";
 import type { Db } from "@/db/types";
 import type { Complete } from "@/llm/complete";
@@ -31,10 +31,12 @@ describe("step F, the story of the stock", () => {
     const prompts: string[] = [];
     const complete: Complete = async ({ prompt }) => {
       prompts.push(prompt);
-      return { text: JSON.stringify({ episodes: [{ moves: ["M1", "M2"], cause: "company", title: "Profit warning on mainland stores", summary: "A profit warning sank the stock, which kept falling the next week.", events: ["E1", "E9"] }] }), model: "m" };
+      return { text: JSON.stringify({ episodes: [{ moves: ["M1", "M2"], cause: "company", title: "Profit warning on mainland stores", summary: "A profit warning sank the stock, which kept falling the next week.", rationale: "Its own profit forecast was cut by half.", events: ["E1", "E9"] }] }), model: "m" };
     };
+    await db.insert(eventReadings).values({ id: `${SYMBOL}|news:a`, symbol: SYMBOL, summary: "Water Oasis expects profit to halve.", basis: "text", rejected: [] });
     const p = await tellStory(db, complete, SYMBOL);
     expect(prompts[0]).toContain("E1");
+    expect(prompts[0]).toContain("Says: Water Oasis expects profit to halve.");
     expect(prompts[0]).toContain("Water Oasis issues a profit warning");
     expect(p.episodes).toHaveLength(1);
     const [e] = p.episodes;
@@ -44,14 +46,14 @@ describe("step F, the story of the stock", () => {
     expect(e.benchReturn).toBeCloseTo(-0.01);
     await promoteStory(db, [{ error: null, payload: p } as never]);
     const rows = await db.select().from(stockStory).where(eq(stockStory.symbol, SYMBOL));
-    expect(rows.map((r) => [r.cause, r.title])).toEqual([["company", "Profit warning on mainland stores"]]);
+    expect(rows.map((r) => [r.cause, r.title, r.rationale])).toEqual([["company", "Profit warning on mainland stores", "Its own profit forecast was cut by half."]]);
     // Same moves and events: the stored answer is read back, no second call.
     await tellStory(db, complete, SYMBOL);
     expect(prompts).toHaveLength(1);
   });
 
   it("a move in two episodes is unreadable: asked once more, then loud", async () => {
-    const complete: Complete = async () => ({ text: JSON.stringify({ episodes: [{ moves: ["M1"], cause: "company", title: "t", summary: "s", events: [] }, { moves: ["M1"], cause: "macro", title: "t", summary: "s", events: [] }] }), model: "m" });
+    const complete: Complete = async () => ({ text: JSON.stringify({ episodes: [{ moves: ["M1"], cause: "company", title: "t", summary: "s", rationale: "r", events: [] }, { moves: ["M1"], cause: "macro", title: "t", summary: "s", rationale: "r", events: [] }] }), model: "m" });
     await expect(tellStory(db, complete, SYMBOL)).rejects.toThrow(/two episodes/);
   });
 });

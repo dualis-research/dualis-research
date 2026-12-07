@@ -401,13 +401,15 @@ export const articleSource: Source = {
     const { symbol, kind: verdictKind, itemId } = parseItemSubject(subject);
     const kind = textKind(verdictKind);
     const [v] = await ctx.db!.select({ url: dailyItemVerdicts.url }).from(dailyItemVerdicts).where(and(eq(dailyItemVerdicts.symbol, symbol), eq(dailyItemVerdicts.kind, verdictKind), eq(dailyItemVerdicts.itemId, itemId)));
-    const request: Record<string, unknown> = { kind, itemId, url: v?.url ?? null };
+    // An item no email verdict carries (an event the analysis reads, `event-texts`): a filing opens at its registry link.
+    const own = v?.url ?? (kind === "filing" && /^[0-9a-f-]{36}$/i.test(itemId) ? ((await ctx.db!.select({ url: goldFilings.url }).from(goldFilings).where(eq(goldFilings.id, itemId)))[0]?.url ?? null) : null);
+    const request: Record<string, unknown> = { kind, itemId, url: own };
     if (kind === "filing") {
       const stored = await storedFilingText(ctx.db!, itemId);
-      if (stored) return { request, httpStatus: null, payload: { kind, itemId, url: v?.url ?? null, method: "stored-document", text: stored } satisfies TextPayload };
+      if (stored) return { request, httpStatus: null, payload: { kind, itemId, url: own, method: "stored-document", text: stored } satisfies TextPayload };
     }
     const copies: Copies = kind === "news" ? await newsCopies(ctx.db!, itemId) : { urls: [], summary: null, title: null, publisher: null, at: null };
-    const links = linksToTry(v?.url ?? null, copies.urls);
+    const links = linksToTry(own, copies.urls);
     if (links.length === 0 && !copies.summary) return { request, httpStatus: null, error: "the item has no link" };
     // Tests pace Google and the reader at 0 (GOOGLE_PACE=0); production keeps the spacing.
     const pace: Pace = ctx.env.GOOGLE_PACE === "0" ? { spacing: 0, retry: 0, readerSpacing: 0, readerRetry: 0 } : {};
