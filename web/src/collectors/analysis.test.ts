@@ -283,7 +283,7 @@ describe("step C, the narrative: side, confidence and the Price Drivers that exp
     expect(sp).not.toContain("Headcount");
     const stored = await db.select().from(silver.judgments).where(eq(silver.judgments.subjectKind, "signal"));
     expect(stored).toMatchObject([{ subjectId: SYMBOL, verdict: "strong", reason: "Net cash turns: the buyback puts 10% of the idle cash to work." }]);
-    expect(stored[0].questionKey).toMatch(/^signal@v2:/);
+    expect(stored[0].questionKey).toMatch(/^signal@v3:/);
     const [s] = await db.select().from(signals).where(eq(signals.symbol, SYMBOL));
     // A pessimistic narrative turning = BUY, at step E's confidence; why = E's sentence; its ids = the events the leading Price Driver's reversal read.
     expect(s).toMatchObject({ signal: "BUY", strength: "strong", side: "long", fairValue: 40000, quote: 30000, evidenceIds: [buyback], why: "Net cash turns: the buyback puts 10% of the idle cash to work." });
