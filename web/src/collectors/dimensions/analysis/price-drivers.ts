@@ -17,7 +17,7 @@ export async function trustedDrivers(db: Db, symbol: string): Promise<GoldKpiDri
   return rows.filter(isTrusted).sort((a, b) => RANK[a.level ?? "none"] - RANK[b.level ?? "none"] || a.rank - b.rank);
 }
 
-const KIND = { kpi: "a company KPI", policy: "a policy", industry: "an industry fact" } as const;
+const KIND = { kpi: "a company KPI", policy: "a policy", industry: "an industry fact", competitor: "a competitor" } as const;
 /** How many periods (a KPI) or changes (a policy, an industry fact) of a driver the narrative reads. */
 const SHOWN = 8;
 
@@ -34,7 +34,7 @@ export function driverLines(k: GoldKpiDriver, label: string): string {
     ...(own.length ? own : ["    none stored"]),
     `  Confidence: ${k.level}. ${k.reason ?? ""}`.trimEnd(),
     t
-      ? `  Tests: A) of ${t.changes} significant changes, ${t.followed} were followed by a significant unbiased 1-week move the expected way, ${t.against} were not; B) it changed on the first day of ${t.explained} of the ${t.moves} significant 1-week moves.`
+      ? `  Tests: A) of ${t.changes} significant changes, the price made a significant unbiased move the expected way on ${t.followed} (the day of, else the week after), not on ${t.against}; B) it changed at an event of ${t.explained} of the ${t.moves} significant 1-week moves.`
       : "  Tests: not counted.",
   ].join("\n");
 }

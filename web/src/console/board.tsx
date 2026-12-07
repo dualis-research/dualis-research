@@ -33,6 +33,16 @@ export function TickerTag({ row }: { row: Pick<BoardRow, "tag" | "strength" | "s
   return row.tag ? <TagBadge effect={row.tag.effect} strength={row.tag.strength} side={row.side} /> : <StrengthBadge strength={row.strength} />;
 }
 
+/** The signal in ONE tag, its strength inside (« Strong BUY » in green, « Weak SELL » in red; Thierry 2026-12-05); no call = the ticker's tag. */
+export function SignalBadge({ row }: { row: Pick<BoardRow, "call" | "tag" | "strength" | "side"> }) {
+  if (!row.call) return <TickerTag row={row} />;
+  return (
+    <Badge variant="secondary" className={`font-semibold tracking-wide ${row.call === "BUY" ? "bg-dualis-long-soft text-dualis-long" : "bg-dualis-short-soft text-dualis-short"}`}>
+      {`${row.strength === "strong" ? "Strong" : "Weak"} ${row.call}`}
+    </Badge>
+  );
+}
+
 /** The last close, and how far it sits from the fair value. */
 export function QuoteGap({ row, align = "right" }: { row: Pick<BoardRow, "close" | "currency" | "gap">; align?: "right" | "left" }) {
   if (row.close === null) return <span className="text-kumo-subtle">–</span>;

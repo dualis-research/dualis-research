@@ -42,7 +42,7 @@ export function Drawer({
   return (
     <div ref={ref} id={id} className="scroll-mt-20">
       <Collapsible.Root open={open} onOpenChange={setOpen}>
-        <Collapsible.Trigger className="m-0 flex w-full items-start justify-between gap-4 border-none bg-transparent px-0 py-3.5 text-left text-base font-medium text-kumo-strong shadow-none transition-colors hover:text-kumo-link">
+        <Collapsible.Trigger className="m-0 my-1 flex w-full items-start justify-between gap-4 rounded-lg border-none bg-kumo-tint/50 px-3 py-3 text-left text-base font-medium text-kumo-strong shadow-none transition-colors hover:bg-kumo-tint hover:text-kumo-link">
           <span className="flex min-w-0 items-start gap-3">
             {icon && (
               <span className="mt-1 shrink-0 text-kumo-subtle">{icon}</span>

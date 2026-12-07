@@ -4,7 +4,7 @@ import type { GoldConsensus } from "@/db/schema/consensus";
 import { getTickerAnalysis, getValuation, priceMoveMarkers } from "./analysis-queries";
 import { MethodsTable, ValuationField } from "./valuation-ui";
 import { type BoardRow, boardRowOf, priceVsFairValue } from "./board-queries";
-import { CallBadge, TickerTag } from "./board";
+import { SignalBadge } from "./board";
 import { Drawer, Drawers } from "./drawer";
 import { ProofSections } from "./proof";
 import { KTable, KTableBody, KTableCell, KTableHead, KTableHeader, KTableRow } from "./kumo";
@@ -46,8 +46,7 @@ type Analysis = NonNullable<Awaited<ReturnType<typeof analysisData>>>;
 function Verdict({ row }: { row: BoardRow }) {
   return (
     <div className="flex flex-wrap items-center gap-3">
-      <CallBadge call={row.call} />
-      <TickerTag row={row} />
+      <SignalBadge row={row} />
     </div>
   );
 }
@@ -197,8 +196,7 @@ export function PanelHeading({ row }: { row: BoardRow }) {
       <span className="truncate">{analysisTitle(row)}</span>
       <span className="font-mono text-sm font-normal text-kumo-subtle">{row.symbol}</span>
       <span className="flex items-center gap-2 text-sm font-normal">
-        <CallBadge call={row.call} />
-        <TickerTag row={row} />
+        <SignalBadge row={row} />
       </span>
     </span>
   );

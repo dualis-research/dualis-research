@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { findMoves, moveOf, moveWindows, MOVE_Z, windowOf } from "./dimensions/market-reaction/moves";
+import { eventReactions, findMoves, moveOf, moveOfReaction, moveWindows, MOVE_Z, windowOf } from "./dimensions/market-reaction/moves";
 
 /** `n` trading days from 2025-01-01, one a calendar day (weekends do not matter to the maths). */
 function days(n: number): string[] {
@@ -55,3 +55,49 @@ describe("significant price moves: one definition, 5 trading days against the lo
     expect(Math.abs(w.z!)).toBeGreaterThanOrEqual(MOVE_Z);
   });
 });
+
+describe("an event's own reaction: the day of first, the week after only when that day was quiet (Thierry 2026-12-05)", () => {
+  const dates = days(300);
+  const bench = series(dates, () => 0);
+
+  it("a significant day counts alone, whatever the week after did", () => {
+    // +12% on the day of, then the stock gives it all back over the next four days for another reason.
+    const stock = series(dates, (i) => (i === 280 ? 0.12 : i > 280 && i <= 284 ? -0.028 : wobble(i)));
+    const [r] = eventReactions(stock, bench, [{ tradingDay: dates[280], company: true }]);
+    expect(r).toMatchObject({ bar: dates[280], basis: "day", moved: "up", weekDays: 5, weekEnd: dates[284] });
+    expect(r!.day.reaction).toBeCloseTo(0.12);
+    expect(Math.abs(r!.week.z!)).toBeLessThan(MOVE_Z);
+  });
+
+  it("a quiet day then a rally in the week after is a late reaction", () => {
+    const stock = series(dates, (i) => (i > 280 && i <= 284 ? 0.035 : wobble(i)));
+    const [r] = eventReactions(stock, bench, [{ tradingDay: dates[280], company: true }]);
+    expect(r).toMatchObject({ basis: "week", moved: "up", weekDays: 5 });
+    expect(Math.abs(r!.day.z!)).toBeLessThan(MOVE_Z);
+  });
+
+  it("the week after stops before the next company event that itself moved the price; an industry news never cuts it", () => {
+    const stock = series(dates, (i) => (i === 283 ? -0.15 : wobble(i)));
+    const [first, warning, quiet] = eventReactions(stock, bench, [{ tradingDay: dates[280], company: true }, { tradingDay: dates[283], company: true }, { tradingDay: dates[282], company: true }]);
+    // The fall of day 283 belongs to the event of day 283, not to the one three days before it.
+    expect(first).toMatchObject({ weekDays: 3, weekEnd: dates[282], basis: null, moved: null });
+    expect(warning).toMatchObject({ basis: "day", moved: "down" });
+    expect(quiet).toMatchObject({ weekDays: 1, basis: null });
+    // The same fall with only an industry news on its day: nothing cuts the week, it is the first event's late move.
+    const [alone, industry] = eventReactions(stock, bench, [{ tradingDay: dates[280], company: true }, { tradingDay: dates[283], company: false }]);
+    expect(alone).toMatchObject({ weekDays: 5, basis: "week", moved: "down" });
+    expect(industry).toMatchObject({ basis: "day", moved: "down" });
+    // The move each reaction sits in: the one of its direction that overlaps its bars.
+    const moves = findMoves("TEST", stock, bench, "Hang Seng");
+    expect(moveOfReaction(moves, warning)).toBe(moves[0].id);
+    expect(moveOfReaction(moves, first)).toBeNull();
+  });
+
+  it("an event on a day the market was shut is measured on the next bar; one after the last close has no reaction yet", () => {
+    const stock = series(dates.filter((_, i) => i !== 280), (i) => wobble(i));
+    const [r, none] = eventReactions(stock, bench, [{ tradingDay: dates[280], company: true }, { tradingDay: "2030-01-01", company: true }]);
+    expect(r!.bar).toBe(dates[281]);
+    expect(none).toBeNull();
+  });
+});
+

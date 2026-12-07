@@ -8,7 +8,7 @@ import * as silver from "@/db/schema/silver";
 import type { Db } from "@/db/types";
 import type { Complete } from "@/llm/complete";
 import { testDb } from "@/test/db";
-import { priceDriver, seedNote, seedPriceDrivers } from "@/test/price-drivers";
+import { NO_REACTION, priceDriver, seedNote, seedPriceDrivers } from "@/test/price-drivers";
 import { keepPrintedCitations, kpiReversalDim, pagesToRead, parseReversal, REVERSAL_SYSTEM, type ReversalContext } from "./dimensions/kpi-reversal";
 import { runDimension } from "./runner";
 import type { SourceContext } from "./types";
@@ -23,7 +23,7 @@ const SYMBOL = "1161.HK";
 const DOC = "6f1d1a52-7777-4a3b-9c1d-000000000001";
 const PAGE_TEXT = "Results of operations\nRevenue from beauty services rose 9.6% as bookings for the Lunar New Year were full.\nNet profit for the six months fell 47% on a one-off rent provision.";
 const today = new Date().toISOString().slice(0, 10);
-const event = (id: string, title: string): GoldDriverEvent => ({ id: `${SYMBOL}|news:${id}`, symbol: SYMBOL, kind: "news", sourceId: id, day: today, title, url: `https://example.com/${id}`, stock: null, benchReturn: null, beta: null, reaction: null, z: null, bench: "Hang Seng", moveId: null, rebuiltAt: new Date() });
+const event = (id: string, title: string): GoldDriverEvent => ({ id: `${SYMBOL}|news:${id}`, symbol: SYMBOL, kind: "news", sourceId: id, day: today, title, url: `https://example.com/${id}`, stock: null, benchReturn: null, beta: null, reaction: null, z: null, bench: "Hang Seng", moveId: null, rebuiltAt: new Date(), ...NO_REACTION });
 
 const ANSWER = {
   intrinsic: { state: "reversing-up", period: "2025-03", why: "Net income rose to 60M after two falling halves." },
@@ -40,7 +40,7 @@ const ANSWER = {
 };
 const ctxOf = (over: Partial<ReversalContext> = {}): ReversalContext => ({ side: "long", labels: new Map([["L1", event("n1", "Lunar New Year bookings full")]]), periods: new Set(["2025-03"]), measured: true, ...over });
 
-describe("kpi-reversal@v4: the answer, typed", () => {
+describe("kpi-reversal@v5: the answer, typed", () => {
   it("reads the five states, durability, magnitude, priced in, the stance against the narrative and the turn's word", () => {
     const { reversal: r, cited } = parseReversal(JSON.stringify(ANSWER), ctxOf());
     expect(r).toMatchObject({ intrinsic: { state: "reversing-up", period: "2025-03" }, durability: "structural", magnitude: { figure: "Net income", change: "+88%", size: "material" }, pricedIn: "none", stance: "against", side: "long", strength: "strong", turn: "inflection", direction: "up", headline: "H1 net income up 88%" });
@@ -117,7 +117,7 @@ describe("kpi-reversal dimension", () => {
   afterEach(async () => close());
 
   const writeNarrative = async (side: "long" | "short" = "long", confidence: "strong" | "weak" | "noise" | null = "strong") => {
-    await db.insert(narratives).values({ id: `${SYMBOL}:${side}`, symbol: SYMBOL, side, confidence, sideWhy: "The price sits a third under the fair value.", text: "The market prices Water Oasis as a flat, mature chain.", detail: null, version: "v1", asOf: new Date() });
+    await db.insert(narratives).values({ id: `${SYMBOL}:${side}`, symbol: SYMBOL, side, confidence, sideWhy: "Its earnings are priced a third under comparable companies.", text: "The market prices Water Oasis as a flat, mature chain.", detail: null, version: "v1", asOf: new Date() });
     // The narrative's one belief about the Net income Price Driver, stored on it (analysis).
     await db.update(kpiDrivers).set({ marketBelief: "The market assumes profit stays stuck after the rent shock." }).where(eq(kpiDrivers.id, `${SYMBOL}:kpi:net-income`));
   };
@@ -153,7 +153,9 @@ describe("kpi-reversal dimension", () => {
     expect(p).toContain("6 months to Mar-25 [2025-03]: 60.0M HKD (+87.5% on a year earlier), judged a change that matters: profit nearly doubled");
     expect(p).toContain(`L1 ${today} News: Lunar New Year bookings full`);
     expect(p).toContain("[D1 page 2] Interim results 2025");
-    expect(p).toContain("price 1.00 HKD, fair value 1.50 (range 1.30 to 1.80)");
+    expect(p).toContain("price 1.00 HKD.");
+    expect(p).toContain("Earnings multiple against comparable listed companies");
+    expect(p).not.toMatch(/fair value/i);
     expect(p).toContain("Month-end closes");
     expect(p).toContain("Bookings looked full when I visited the Central store.");
     // The narrative does not rest on the rent driver: said so, never invented.

@@ -22,6 +22,7 @@ import { peersDim } from "./dimensions/peers";
 import { valuationDim } from "./dimensions/valuation";
 import { fxDim } from "./dimensions/fx";
 import { marketReactionDim } from "./dimensions/market-reaction";
+import { eventTextsDim } from "./dimensions/event-texts";
 import { kpiDriversDim } from "./dimensions/kpi-drivers";
 import { kpiReversalDim } from "./dimensions/kpi-reversal";
 import { signalsDim } from "./dimensions/signals";
@@ -61,6 +62,7 @@ import type { Dimension } from "./types";
  * Peers (comparables + analyst targets) after consensus; Valuation (the fair value pyramid) after peers.
  * The analysis is ONE chain, steps A to E of docs/architecture.md (Kevin 2026-11-25), each stored once per input:
  * market-reaction (the common objects: events, significant unbiased 1-week moves, fair value history; code only) ->
+ * event-texts (the article or document of each event the price moved on, read once) ->
  * kpi-drivers (A: Price Driver Candidates read in the events of the significant moves; B: the confidence that each is a
  * Price Driver) -> analysis (C: the narrative, its side and confidence, the Price Drivers that explain it) ->
  * kpi-reversal (D: each Price Driver in continuation, reversal or noise, only on a weak or strong narrative) ->
@@ -83,7 +85,7 @@ import type { Dimension } from "./types";
  * judge and verdicts, an urgent email per critical item, never the morning digest.
  * Emphasis after them (Kevin 2026-11-23): a second Claude pass bolds the key words of every text Claude wrote for the console.
  */
-export const DIMENSIONS: readonly Dimension[] = [watchlist, portfolio, companyProfile, news, newsHistory, translateDim, onedrive, price, intradayPrice, filingsDimension, filingDocumentsDim, onedriveFilings, earnings, financials, consensusDim, peersDim, fxDim, valuationDim, marketReactionDim, kpiDriversDim, analysis, kpiReversalDim, signalsDim, stockStoryDim, signalAlertsDim, emphasisDim, contentAccounts, contentPosts, coverPhotos, researchSummary, contentVoices, contentIdeas, contentPicks, contentDrafts, contentVisuals, sandboxAccounts, sandboxPosts, sandboxVisuals, sandboxImageFix, sandboxReview, contentDispatch, contentReplies, growthOutreach, substackNetwork, growthBriefDim, xPublish, dailyEmailDim, newsAlertDim];
+export const DIMENSIONS: readonly Dimension[] = [watchlist, portfolio, companyProfile, news, newsHistory, translateDim, onedrive, price, intradayPrice, filingsDimension, filingDocumentsDim, onedriveFilings, earnings, financials, consensusDim, peersDim, fxDim, valuationDim, marketReactionDim, eventTextsDim, kpiDriversDim, analysis, kpiReversalDim, signalsDim, stockStoryDim, signalAlertsDim, emphasisDim, contentAccounts, contentPosts, coverPhotos, researchSummary, contentVoices, contentIdeas, contentPicks, contentDrafts, contentVisuals, sandboxAccounts, sandboxPosts, sandboxVisuals, sandboxImageFix, sandboxReview, contentDispatch, contentReplies, growthOutreach, substackNetwork, growthBriefDim, xPublish, dailyEmailDim, newsAlertDim];
 
 /**
  * Growth and content dimensions (Substack crawl, outreach, posts, voices, drafts); `core` = everything else, the analysis chain.
@@ -117,6 +119,8 @@ export const STAGES: readonly (readonly string[])[] = [
   ["valuation"],
   // The common objects: events, significant unbiased 1-week moves, fair value history (code only).
   ["market-reaction"],
+  // The text of the news and filings the price moved on (Thierry 2026-12-05), read once, before step A says what each contains.
+  ["event-texts"],
   // A (Price Driver Candidates) and B (Price Drivers: strong | weak | noise).
   ["kpi-drivers"],
   // C: the narrative, its side and confidence, the Price Drivers that explain it.

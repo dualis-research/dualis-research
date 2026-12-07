@@ -10,7 +10,7 @@ import { majorUnit } from "../financials/derive";
 import { fxReader } from "../fx";
 import { analysedSymbols } from "../watchlist";
 import type { Bar, FvPoint } from "./compute";
-import { findMoves, moveWindows } from "./moves";
+import { findMoves, measurer, moveWindows } from "./moves";
 import { pricedEvents, rawEventsOf } from "./events";
 import { HISTORY_YEARS } from "@/collectors/history";
 
@@ -22,7 +22,8 @@ export * from "./events";
  * The common objects of the analysis (docs/architecture.md), pure code over stored data, no fetch, no LLM: the fair
  * value as it stood each day (one point a day, from every valuation synthesis), every significant unbiased 1-week move
  * (the stock's 5 trading days with its own market taken out), and every event of 10 years (release, company news,
- * industry news, filing) with the 1 week after it and the significant move it sits in. Runs after `valuation`, before
+ * industry news, filing) with its own reaction (the day it first traded on, then the week after, cut before the next
+ * company event that moved the price; a significant day counts alone) and the significant move it sits in. Runs after `valuation`, before
  * step A (`kpi-drivers`).
  */
 
@@ -103,10 +104,11 @@ export const marketReactionSource: Source = {
     // One definition of a significant unbiased move: against the stock's OWN market.
     // A ticker with no closes yet has no move to find; one with closes but no index to measure them against is a gap, said loud.
     if (longBars.length > 1 && localBars.length === 0) throw new Error(`market-reaction: no closes stored for ${local.name} (${local.symbol}), the price dimension fetches it`);
-    const windows = moveWindows(longBars, localBars);
+    const measure = measurer(longBars, localBars);
+    const windows = moveWindows(longBars, localBars, measure);
     const found = findMoves(symbol, longBars, localBars, local.name, windows);
     const moves = found.map((m) => ({ ...m, currency: major }));
-    const events = pricedEvents(symbol, rawEvents, windows, found, local.name);
+    const events = pricedEvents(symbol, rawEvents, longBars, localBars, found, local.name, measure);
     const payload: Payload = { history, moves, events };
     return { request: { symbol, bars: longBars.length, moves: moves.length, events: events.length, index: local.symbol }, httpStatus: null, payload };
   },
@@ -114,7 +116,7 @@ export const marketReactionSource: Source = {
 
 export const marketReactionDim: Dimension = {
   name: MARKET_REACTION_DIMENSION,
-  description: "Per analysed ticker: the fair value as it stood each day (base, low, high); every significant price move (a 5-trading-day move, its local market taken out, at least twice its usual one); and every release, news item and filing of 3 years with its own 5-day move and the move it sits in. Code only, from stored data.",
+  description: "Per analysed ticker: the fair value as it stood each day (base, low, high); every significant price move (a 5-trading-day move, its local market taken out, at least twice its usual one); and every release, news item and filing of 10 years with its own reaction (the day it first traded on, then the week after) and the move it sits in. Code only, from stored data.",
   sources: [marketReactionSource],
   subjects: analysedSymbols,
   promote: async (db, fetches): Promise<PromoteResult> => ({ silverRowsBySource: { rules: await promoteMarketReactions(db, fetches) } }),
@@ -128,7 +130,8 @@ export async function promoteMarketReactions(db: Db, fetches: BronzeFetch[]): Pr
   if (symbols.length === 0) return 0;
   const history = [...latest.values()].flatMap((p) => p.history);
   const moves = [...latest.values()].flatMap((p) => p.moves ?? []);
-  const events = [...latest.values()].flatMap((p) => p.events ?? []);
+  // `at` comes back from the stored payload as text.
+  const events = [...latest.values()].flatMap((p) => p.events ?? []).map((e) => ({ ...e, at: e.at ? new Date(e.at) : null }));
   await db.transaction(async (tx) => {
     await tx.delete(fairValueHistory).where(inArray(fairValueHistory.symbol, symbols));
     if (history.length) await tx.insert(fairValueHistory).values(history);

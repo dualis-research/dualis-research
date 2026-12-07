@@ -100,6 +100,8 @@ export type AnalysisAnswer = {
   confidence?: Strength;
   narrative: string;
   narrativeDetail?: string | null;
+  /** analysis@v13+: why these Price Drivers, among all, carry the story (one sentence). */
+  driversWhy?: string | null;
   /**
    * analysis@v11+ (Kevin 2026-11-24, one chain): for EACH trusted Price Driver (`kpiDriverId` = its `gold.kpi_drivers`
    * id), ONE sentence of what the market believes about it; stored on the Price Driver (`market_belief`).
@@ -159,6 +161,8 @@ export const narratives = gold.table("narratives", {
   text: text("text").notNull(),
   /** The longer why (3-5 sentences, figures), for the item panel. */
   detail: text("detail"),
+  /** Why these Price Drivers, among all, carry the story (one sentence; null on a narrative written before analysis@v13). */
+  driversWhy: text("drivers_why"),
   /** Hash of the narrative and its drivers' words: a rewrite with the same words keeps every judgment built on it. */
   version: text("version").notNull(),
   asOf: timestamp("as_of", { withTimezone: true }).notNull(),
@@ -643,7 +647,22 @@ export const driverEvents = gold.table(
     title: text("title").notNull(),
     /** Where it opens: the publisher's or registry's link (null for a release, which opens its pages in the console). */
     url: text("url"),
-    /** Its 5 trading days: the stock's return, its local index's, beta, the move with the market taken out, how unusual (z). */
+    /** company = a release, a filing, news on the company itself; industry = news matched on its industry only (null on rows written before 2026-12). */
+    scope: text("scope").$type<"company" | "industry">(),
+    /** When it came out, and the trading day it first traded on (« the day of »: the next session when it came out after the close). */
+    at: timestamp("at", { withTimezone: true }),
+    bar: text("bar"),
+    /** The day of (Thierry 2026-12-05): that one bar, the stock's return, the move with the market taken out, how unusual against its usual 1-day move. */
+    dayStock: doublePrecision("day_stock"),
+    dayReaction: doublePrecision("day_reaction"),
+    dayZ: doublePrecision("day_z"),
+    /** The week after: trading days measured from the day of (5 at most, cut before the next company event that moved the price) and its last day. */
+    weekDays: integer("week_days"),
+    weekEnd: text("week_end"),
+    /** Which measure is a significant move (a significant day counts alone, else the week after), and its direction; null = the price did not move on it. */
+    basis: text("basis").$type<"day" | "week">(),
+    moved: text("moved").$type<"up" | "down">(),
+    /** The week after (`week_days` trading days from the day of): the stock's return, its local index's, beta, the move with the market taken out, how unusual (z). */
     stock: doublePrecision("stock"),
     benchReturn: doublePrecision("bench_return"),
     beta: doublePrecision("beta"),
@@ -657,6 +676,28 @@ export const driverEvents = gold.table(
   (t) => [index("gold_driver_events_symbol").on(t.symbol, t.day)],
 );
 export type GoldDriverEvent = typeof driverEvents.$inferSelect;
+
+/** A candidate the AI weighed for an event and set aside, and why. */
+export type RejectedCandidate = { name: string; why: string };
+/**
+ * What the AI read in an event and what it deduced from it (Thierry, call 2026-12-05: « each event needs a summary »,
+ * « which candidates were considered and rejected »): one sentence written from the event's text (`basis` text) or from
+ * its headline only (`title`), and the candidates step A set aside for it. The candidates it kept are the ones whose
+ * `found_in` names the event. Written by `kpi-drivers`, a ticker's rows replaced each run. id = the `gold.driver_events` id.
+ */
+export const eventReadings = gold.table(
+  "event_readings",
+  {
+    id: text("id").primaryKey(),
+    symbol: text("symbol").notNull(),
+    summary: text("summary").notNull(),
+    basis: text("basis").$type<"text" | "title">().notNull(),
+    rejected: jsonb("rejected").$type<RejectedCandidate[]>().notNull().default([]),
+    rebuiltAt,
+  },
+  (t) => [index("gold_event_readings_symbol").on(t.symbol)],
+);
+export type GoldEventReading = typeof eventReadings.$inferSelect;
 
 export const STORY_CAUSES = ["company", "industry", "macro"] as const;
 export type StoryCause = (typeof STORY_CAUSES)[number];
@@ -677,6 +718,8 @@ export const stockStory = gold.table(
     cause: text("cause").$type<StoryCause>().notNull(),
     title: text("title").notNull(),
     summary: text("summary").notNull(),
+    /** Why its events explain a move of THIS company (the link to its business), one sentence; null on a story told before v2. */
+    rationale: text("rationale"),
     /** The stock's return over the episode (close before its first day to close on its last), and its local index's. */
     returnPct: doublePrecision("return_pct"),
     benchReturn: doublePrecision("bench_return"),
@@ -817,7 +860,13 @@ export type KpiEventRow = {
   /** Step 4's reason for that period. */
   kpiWhy: string | null;
   kpiMoved: boolean | null;
-  /** The event's own 5 trading days (stock as traded, with the market taken out, z) and the move it sits in. */
+  /** The day of the event (its first trading bar), the market taken out, and how unusual; which measure counted (a significant day alone, else the week after). Absent on rows written before 2026-12. */
+  bar?: string | null;
+  dayReaction?: number | null;
+  dayZ?: number | null;
+  weekDays?: number | null;
+  basis?: "day" | "week" | null;
+  /** The week after (stock as traded, with the market taken out, z) and the move it sits in. */
   stock: number | null;
   reaction: number | null;
   z: number | null;
@@ -829,8 +878,8 @@ export type KpiEventRow = {
   changeUp?: boolean | null;
 };
 
-/** What a Price Driver Candidate is (Kevin + Thierry 2026-11-23): a company KPI, a policy, or a qualitative industry fact. */
-export const CANDIDATE_KINDS = ["kpi", "policy", "industry"] as const;
+/** What a Price Driver Candidate is (Kevin + Thierry 2026-11-23): a company KPI, a policy, or a qualitative industry fact; since 2026-12-05 also a named competitor (Thierry: Sa Sa's results move Water Oasis). */
+export const CANDIDATE_KINDS = ["kpi", "policy", "industry", "competitor"] as const;
 export type CandidateKind = (typeof CANDIDATE_KINDS)[number];
 
 /**

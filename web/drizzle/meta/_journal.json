@@ -526,6 +526,20 @@
       "when": 1796397200198,
       "tag": "0074_substack-moved",
       "breakpoints": true
+    },
+    {
+      "idx": 75,
+      "version": "7",
+      "when": 1796643583513,
+      "tag": "0075_event_reactions",
+      "breakpoints": true
+    },
+    {
+      "idx": 76,
+      "version": "7",
+      "when": 1796645698829,
+      "tag": "0076_story_rationale",
+      "breakpoints": true
     }
   ]
 }

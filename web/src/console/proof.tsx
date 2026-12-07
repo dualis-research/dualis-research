@@ -1,6 +1,6 @@
-import { ArrowsDownUpIcon, BookOpenTextIcon, CalendarDotsIcon, ChartBarIcon, ChartLineIcon, CompassIcon, FileTextIcon, GaugeIcon, LightbulbIcon, ListChecksIcon, MagnifyingGlassIcon, SealCheckIcon, SirenIcon, TrendUpIcon } from "@phosphor-icons/react/ssr";
+import { ArrowsDownUpIcon, BookOpenTextIcon, CalendarDotsIcon, ChartBarIcon, ChartLineIcon, CompassIcon, FactoryIcon, FileTextIcon, NewspaperIcon, GaugeIcon, LightbulbIcon, ListChecksIcon, MagnifyingGlassIcon, SealCheckIcon, SirenIcon, TrendUpIcon } from "@phosphor-icons/react/ssr";
 import { Badge } from "@cloudflare/kumo";
-import type { DriverReversal, GoldDriverEvent, GoldKpiDriver, KpiEventRow } from "@/db/schema/analysis";
+import type { DriverReversal, GoldDriverEvent, GoldEventReading, GoldKpiDriver, KpiEventRow } from "@/db/schema/analysis";
 import { reversalWord, STATE_WORD, turnsAgainst } from "@/content/reversal-words";
 import { PRICED_WORD } from "@/content/signal-words";
 import { decodeEntities } from "@/collectors/dimensions/content-posts/parse";
@@ -18,15 +18,17 @@ import { NO_EVENT, type MoveArrow } from "./move-arrows";
 import { MovesChart } from "./moves-chart";
 import { StoryChart, StoryList } from "./story-chart";
 import { Rich } from "./rich";
+import { ROW_LINK } from "./row-shade";
 import { Sourced, SourcedFigure, sourceItemId } from "./sourced";
 
 /**
  * The analysis of a stock, exactly the five steps of docs/architecture.md (Kevin 2026-11-25) in their order, each
  * closed by default, its title carrying its conclusion, so the page reads closed in seconds:
- * A · Price Driver Candidates: the events, the significant unbiased 1-week moves, the events of each move (what the AI
- *     read), the candidates it deduced.
- * B · Price Drivers: per candidate, the two tests (each significant change -> a significant move the week after? each
- *     significant move -> did it change on its first day?) and the AI's confidence strong | weak | noise. The panel
+ * A · Price Driver Candidates: the events, the significant unbiased 1-week moves, the events of each move, each with
+ *     what the AI read in it in one sentence and the candidates it kept or set aside (`gold.event_readings`).
+ * B · Price Drivers: per candidate, the two tests (each significant change -> a significant move on the day of, or
+ *     else the week after? each significant move -> did it change at one of its events?) and the AI's confidence
+ *     strong | weak | noise. The panel
  *     lists the Price Drivers only and the latest events, each with a link to the whole list on the Analysis page.
  * C · Narrative: pessimistic or optimistic, the AI's confidence that the market holds it, and one sentence per Price
  *     Driver that explains it, each under its real name.
@@ -39,7 +41,7 @@ import { Sourced, SourcedFigure, sourceItemId } from "./sourced";
 
 const KIND = { release: "Results", news: "News", filing: "Filing" } as const;
 /** How a candidate's kind reads on screen (meeting 2026-11-23: a KPI, a policy, or a qualitative industry fact). */
-export const CANDIDATE_KIND_WORD = { kpi: "KPI", policy: "Policy", industry: "Industry" } as const;
+export const CANDIDATE_KIND_WORD = { kpi: "KPI", policy: "Policy", industry: "Industry", competitor: "Competitor" } as const;
 const LEVEL_RANK = { strong: 0, weak: 1, none: 2 } as const;
 const pct = (x: number | null) => (x === null ? "–" : `${x >= 0 ? "+" : ""}${(x * 100).toFixed(1)}%`);
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -51,6 +53,38 @@ export function EventTitle({ symbol, e }: { symbol: string; e: Pick<GoldDriverEv
   if (e.kind === "release") return <Sourced symbol={symbol} item={docItemId(e.sourceId, 1)}>{title}</Sourced>;
   if (e.url && /^https:\/\//.test(e.url)) return <Sourced symbol={symbol} item={sourceItemId({ l: title, d: e.day, s: [], u: e.url })}>{title}</Sourced>;
   return <>{title}</>;
+}
+
+/**
+ * The kind of an event as one grey icon and a word, the same on every list and panel and the same icons as the morning
+ * email (Thierry 2026-12-05): results release, filing, company news, industry news (competitors, suppliers, customers).
+ */
+export function EventKind({ e, industry }: { e: Pick<GoldDriverEvent, "kind" | "sourceId"> & { scope?: string | null }; industry?: Set<string> }) {
+  const other = e.kind === "news" && (e.scope === "industry" || !!industry?.has(e.sourceId));
+  const word = other ? "Industry" : KIND[e.kind];
+  const Icon = other ? FactoryIcon : e.kind === "news" ? NewspaperIcon : e.kind === "release" ? ChartBarIcon : FileTextIcon;
+  return (
+    <span className="inline-flex items-center gap-1 whitespace-nowrap text-kumo-subtle">
+      <Icon size={14} aria-hidden />
+      {word}
+    </span>
+  );
+}
+
+/** One event on a panel list: its day, its kind, its title (one click to its source), then what the AI read in it. */
+export function EventLine({ symbol, e, readings, candidates = false }: { symbol: string; e: GoldDriverEvent; readings?: Readings; candidates?: boolean }) {
+  return (
+    <li className="flex flex-col gap-0.5 border-b border-kumo-hairline py-2 text-sm text-kumo-default last:border-b-0">
+      <span className="flex flex-wrap items-baseline gap-x-2">
+        <span className="tabular text-kumo-subtle">{day(e.day)}</span>
+        <EventKind e={e} />
+        <span className="min-w-0">
+          <EventTitle symbol={symbol} e={e} />
+        </span>
+      </span>
+      <EventReading id={e.id} readings={readings} candidates={candidates} />
+    </li>
+  );
 }
 
 /** A section or drawer title: its name, then its conclusion (« 2 strong, 3 weak »). */
@@ -77,7 +111,7 @@ function WeekStrip({ arrows, marked }: { arrows: MoveArrow[]; marked?: Set<strin
       <ul className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-kumo-default">
         <li className="inline-flex items-center gap-1.5"><span aria-hidden className="inline-block size-2.5 rounded-sm bg-dualis-long-soft" />Significant move up</li>
         <li className="inline-flex items-center gap-1.5"><span aria-hidden className="inline-block size-2.5 rounded-sm bg-dualis-short-soft" />Significant move down</li>
-        {marked && <li className="inline-flex items-center gap-1.5"><span aria-hidden className="inline-block size-2.5 rounded-sm outline-2 outline-kumo-brand" />The candidate changed on its first day</li>}
+        {marked && <li className="inline-flex items-center gap-1.5"><span aria-hidden className="inline-block size-2.5 rounded-sm outline-2 outline-kumo-brand" />The candidate changed at one of its events</li>}
         {arrows[0] && <li className="text-kumo-subtle">{`1-week moves with the market taken out, numbered in date order, ${day(arrows[0].startDay)} to ${day(arrows.at(-1)!.endDay)}`}</li>}
       </ul>
     </figure>
@@ -111,15 +145,47 @@ function PeriodStrip({ k }: { k: Pick<GoldKpiDriver, "periods" | "measure" | "na
   );
 }
 
-function EventList({ symbol, events, industry }: { symbol: string; events: GoldDriverEvent[]; industry: Set<string> }) {
+/** Each event's reading and the candidates step A kept for it (the ones whose `found_in` names it). */
+export type Readings = { read: Map<string, GoldEventReading>; kept: Map<string, string[]> };
+export function keptByEvent(kpis: Pick<GoldKpiDriver, "name" | "foundIn">[]): Map<string, string[]> {
+  const kept = new Map<string, string[]>();
+  for (const k of kpis) for (const id of k.foundIn) kept.set(id, [...(kept.get(id) ?? []), k.name]);
+  return kept;
+}
+
+/**
+ * What the AI read in an event (Thierry 2026-12-05: « each event needs a summary », « which candidates were considered
+ * and rejected »): its one sentence, said to come from the headline alone when the text could not be read, then the
+ * candidates it kept for the event and the ones it set aside with why.
+ */
+export function EventReading({ id, readings, candidates = false }: { id: string; readings?: Readings; candidates?: boolean }) {
+  const r = readings?.read.get(id);
+  if (!r) return null;
+  const kept = candidates ? (readings!.kept.get(id) ?? []) : [];
+  return (
+    <span className="flex flex-col gap-0.5 text-kumo-subtle">
+      <span>
+        {r.summary}
+        {r.basis === "title" && <span className="ml-1.5 rounded-sm bg-kumo-tint px-1 text-[11px]">Headline only: its text could not be read</span>}
+      </span>
+      {kept.length > 0 && <span>{`Candidates: ${kept.join(", ")}`}</span>}
+      {candidates && r.rejected.length > 0 && <span>{`Set aside: ${r.rejected.map((x) => `${x.name} (${x.why})`).join(" · ")}`}</span>}
+    </span>
+  );
+}
+
+function EventList({ symbol, events, industry, readings }: { symbol: string; events: GoldDriverEvent[]; industry: Set<string>; readings: Readings }) {
   return (
     <ul className="flex flex-col">
       {[...events].reverse().map((e) => (
         <li key={e.id} className="grid grid-cols-[6.5rem_5.5rem_1fr] gap-3 border-b border-kumo-hairline py-2 text-sm last:border-b-0">
           <span className="tabular text-kumo-subtle">{day(e.day)}</span>
-          <span className="text-kumo-subtle">{e.kind === "news" && industry.has(e.sourceId) ? "Industry" : KIND[e.kind]}</span>
-          <span className="min-w-0 text-kumo-default">
-            <EventTitle symbol={symbol} e={e} />
+          <EventKind e={e} industry={industry} />
+          <span className="flex min-w-0 flex-col gap-0.5 text-kumo-default">
+            <span>
+              <EventTitle symbol={symbol} e={e} />
+            </span>
+            <EventReading id={e.id} readings={readings} />
           </span>
         </li>
       ))}
@@ -128,7 +194,7 @@ function EventList({ symbol, events, industry }: { symbol: string; events: GoldD
 }
 
 /** Step A's reading material: for each significant move, the events whose week it was, each opening its source. */
-function WeekEvents({ symbol, arrows, industry }: { symbol: string; arrows: MoveArrow[]; industry: Set<string> }) {
+function WeekEvents({ symbol, arrows, industry, readings }: { symbol: string; arrows: MoveArrow[]; industry: Set<string>; readings: Readings }) {
   return (
     <ol className="flex flex-col">
       {arrows.map((a) => (
@@ -141,9 +207,15 @@ function WeekEvents({ symbol, arrows, industry }: { symbol: string; arrows: Move
           {a.events.length ? (
             <ul className="flex flex-col gap-0.5 text-kumo-default">
               {a.events.map((e) => (
-                <li key={e.id}>
-                  {`${day(e.day)} · ${e.kind === "news" && industry.has(e.sourceId) ? "Industry" : KIND[e.kind]}: `}
-                  <EventTitle symbol={symbol} e={e} />
+                <li key={e.id} className="flex flex-col gap-0.5">
+                  <span className="flex flex-wrap items-baseline gap-x-2">
+                    <span className="tabular text-kumo-subtle">{day(e.day)}</span>
+                    <EventKind e={e} industry={industry} />
+                    <span className="min-w-0">
+                      <EventTitle symbol={symbol} e={e} />
+                    </span>
+                  </span>
+                  <EventReading id={e.id} readings={readings} candidates />
                 </li>
               ))}
             </ul>
@@ -163,7 +235,7 @@ function CandidateList({ symbol, kpis }: { symbol: string; kpis: GoldKpiDriver[]
     <ol className="flex flex-col">
       {kpis.map((k) => (
         <li key={k.id}>
-          <Link href={itemHref(symbol, `kdriver:${k.id}`)} scroll={false} className="-mx-3 flex flex-col gap-0.5 rounded-lg px-3 py-2.5 transition-colors hover:bg-kumo-tint">
+          <Link href={itemHref(symbol, `kdriver:${k.id}`)} scroll={false} className={`-mx-3 my-0.5 flex flex-col gap-0.5 rounded-lg px-3 py-2.5 ${ROW_LINK}`}>
             <span className="text-base font-semibold text-kumo-strong">{k.name}</span>
             <span className="text-sm text-kumo-subtle">
               {`${CANDIDATE_KIND_WORD[k.kind]} · ${measuredWord(k)} · ${k.foundIn.length ? `read in ${plural(k.foundIn.length, "event")} of a significant move` : "read in no stored event"}`}
@@ -196,8 +268,21 @@ function ChangeWords({ symbol, k, r }: { symbol: string; k: GoldKpiDriver; r: Kp
   return <span className={r.changeUp ? "text-dualis-long" : "text-dualis-short"}>{r.changeUp ? "Better" : "Worse"}</span>;
 }
 
-/** One event of a test: when, the candidate's change, the event, and the unbiased price move of the week after. */
-function TestRow({ symbol, k, r, arrows, outcome }: { symbol: string; k: GoldKpiDriver; r: KpiEventRow; arrows: Map<string, MoveArrow>; outcome?: React.ReactNode }) {
+const times = (z: number | null | undefined) => (z == null ? "" : ` (${Math.abs(z).toFixed(1)}x its usual move)`);
+/**
+ * An event's price reaction in words, the day of first (Thierry 2026-12-05): a significant day counts alone; a quiet
+ * day shows the week after too, the late reaction. A row stored before the day was measured shows its week only.
+ */
+export function priceWords(r: Pick<KpiEventRow, "bar" | "dayReaction" | "dayZ" | "weekDays" | "basis" | "reaction" | "z" | "priceMoved">): string {
+  const week = `${pct(r.reaction)} beyond the market over ${r.weekDays && r.weekDays !== 5 ? plural(r.weekDays, "trading day") : "the week"} after${times(r.z)}`;
+  if (r.bar == null) return `Price ${week} · ${r.priceMoved ? "a significant move" : "not a significant move"}`;
+  const dayOf = `Price ${pct(r.dayReaction ?? null)} beyond the market on ${day(r.bar)}, the day of${times(r.dayZ)}`;
+  if (r.basis === "day") return `${dayOf} · a significant move, the day counts alone`;
+  return `${dayOf} · a quiet day · ${week} · ${r.basis === "week" ? "a significant late move" : "not a significant move"}`;
+}
+
+/** One event of a test: when, the candidate's change, the event and what it says, and its unbiased price reaction (the day of, then the week after). */
+function TestRow({ symbol, k, r, arrows, outcome, readings }: { symbol: string; k: GoldKpiDriver; r: KpiEventRow; arrows: Map<string, MoveArrow>; outcome?: React.ReactNode; readings?: Readings }) {
   const a = r.moveId ? arrows.get(r.moveId) : undefined;
   return (
     <li className="flex flex-col gap-1 border-b border-kumo-hairline py-2.5 text-sm last:border-b-0">
@@ -211,7 +296,8 @@ function TestRow({ symbol, k, r, arrows, outcome }: { symbol: string; k: GoldKpi
         {`${KIND[r.kind]}: `}
         <EventTitle symbol={symbol} e={r} />
       </span>
-      <span className="text-kumo-subtle">{`Price ${pct(r.reaction)} beyond the market in the week after · ${a ? `significant move ${a.n}` : "not a significant move"}`}</span>
+      <EventReading id={r.eventId} readings={readings} />
+      <span className="text-kumo-subtle">{`${priceWords(r)}${a ? ` · move ${a.n}` : ""}`}</span>
     </li>
   );
 }
@@ -219,7 +305,7 @@ function TestRow({ symbol, k, r, arrows, outcome }: { symbol: string; k: GoldKpi
 const FOLLOWED = { confirms: "Followed", invalidates: "Did not follow" } as const;
 
 /** Step B for one candidate: the AI's sentence on top, then the two tests in closed drawers. */
-export function ConfidenceBody({ symbol, k, arrows }: { symbol: string; k: GoldKpiDriver; arrows: MoveArrow[] }) {
+export function ConfidenceBody({ symbol, k, arrows, readings }: { symbol: string; k: GoldKpiDriver; arrows: MoveArrow[]; readings?: Readings }) {
   const byId = new Map(arrows.map((a) => [a.id, a]));
   const t = k.tests;
   const changed = k.rows.filter((r) => r.kpiMoved === true);
@@ -237,19 +323,19 @@ export function ConfidenceBody({ symbol, k, arrows }: { symbol: string; k: GoldK
         <p className="text-base text-kumo-subtle">Not tested yet.</p>
       ) : (
         <Drawers>
-          <Drawer icon={<TrendUpIcon size={16} aria-hidden />} title={<Title name={`Each big change in ${k.name}: did the stock make a significant move (market removed) the week after?`} conclusion={`${t.followed} of ${t.changes}`} />}>
+          <Drawer icon={<TrendUpIcon size={16} aria-hidden />} title={<Title name={`Each big change in ${k.name}: did the stock make a significant move (market removed) on the day of, or else the week after?`} conclusion={`${t.followed} of ${t.changes}`} />}>
             <PeriodStrip k={k} />
             {changed.length ? (
               <ul className="flex flex-col">
                 {[...changed].reverse().map((r) => (
-                  <TestRow key={r.eventId} symbol={symbol} k={k} r={r} arrows={byId} outcome={<Badge variant={r.result === "confirms" ? "success" : "error"}>{FOLLOWED[r.result as keyof typeof FOLLOWED] ?? "Did not follow"}</Badge>} />
+                  <TestRow key={r.eventId} symbol={symbol} k={k} r={r} arrows={byId} readings={readings} outcome={<Badge variant={r.result === "confirms" ? "success" : "error"}>{FOLLOWED[r.result as keyof typeof FOLLOWED] ?? "Did not follow"}</Badge>} />
                 ))}
               </ul>
             ) : (
               <p className="text-base text-kumo-subtle">{`No change of it in ${HISTORY_YEARS} years was big enough to matter.`}</p>
             )}
           </Drawer>
-          <Drawer icon={<ArrowsDownUpIcon size={16} aria-hidden />} title={<Title name={`Each significant 1-week stock move (market removed): did ${k.name} change on its first day?`} conclusion={`${t.explained} of ${t.moves}`} />}>
+          <Drawer icon={<ArrowsDownUpIcon size={16} aria-hidden />} title={<Title name={`Each significant 1-week stock move (market removed): did ${k.name} change at one of its events?`} conclusion={`${t.explained} of ${t.moves}`} />}>
             <WeekStrip arrows={arrows} marked={explained} />
             <ol className="flex flex-col">
               {arrows.map((a) => {
@@ -373,13 +459,20 @@ export function NarrativeBody({ symbol, narrative }: { symbol: string; narrative
     <div className="flex flex-col gap-4">
       {narrative.sideWhy && <p className="text-lg leading-snug text-kumo-strong"><Rich text={narrative.sideWhy} /></p>}
       {narrative.detail && <p className="text-base leading-relaxed text-kumo-default"><Rich text={narrative.detail} /></p>}
+      {narrative.driversWhy && narrative.beliefs.length > 0 && (
+        <p className="text-base leading-relaxed text-kumo-default">
+          <span className="font-semibold text-kumo-strong">Why these price drivers: </span>
+          <Rich text={narrative.driversWhy} />
+        </p>
+      )}
       <ol className="flex flex-col">
         {narrative.beliefs.map((d) => (
           <li key={d.id}>
-            <Link href={itemHref(symbol, `kdriver:${d.id}`)} scroll={false} className="-mx-3 flex flex-wrap items-baseline gap-x-2 rounded-lg px-3 py-2.5 text-base transition-colors hover:bg-kumo-tint">
+            <Link href={itemHref(symbol, `kdriver:${d.id}`)} scroll={false} className={`-mx-3 my-0.5 flex flex-wrap items-baseline gap-x-2 rounded-lg px-3 py-2.5 text-base ${ROW_LINK}`}>
               <span className="font-semibold text-kumo-strong">{d.name}</span>
               <span className="text-kumo-subtle">·</span>
               <span className="text-kumo-default"><Rich text={d.belief ?? ""} /></span>
+              <span aria-hidden className="text-kumo-subtle">›</span>
             </Link>
           </li>
         ))}
@@ -388,28 +481,43 @@ export function NarrativeBody({ symbol, narrative }: { symbol: string; narrative
   );
 }
 
+/** The call in ONE tag, its strength inside (« Strong BUY », Thierry 2026-12-05). */
+export const signalWord = (s: { signal: string; strength: string }) => (s.signal === "none" ? "No signal" : `${s.strength === "strong" ? "Strong" : "Weak"} ${s.signal}`);
+
 /** Step E: the judge's sentence, the call, and the events behind it (those the leading Price Driver's reversal read). */
-export function SignalBody({ symbol, signal, events }: { symbol: string; signal: NonNullable<ProofData["signal"]>; events: GoldDriverEvent[] }) {
+export function SignalBody({ symbol, signal, events, kpis = [], readings }: { symbol: string; signal: NonNullable<ProofData["signal"]>; events: GoldDriverEvent[]; kpis?: GoldKpiDriver[]; readings?: Readings }) {
   const behind = signal.evidenceIds.map((id) => events.find((e) => e.id === id)).filter((e): e is GoldDriverEvent => !!e);
+  // Why these events and no others: they are the ones step D read as the leading indicator of the Price Driver that carries the turn.
+  const carrier = signal.evidenceIds.length ? kpis.find((k) => (k.reversal?.leading.events ?? []).some((e) => e.id === signal.evidenceIds[0])) : undefined;
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-3">
         {signal.signal !== "none" && (
           <Badge variant="secondary" className={`font-semibold tracking-wide ${signal.signal === "BUY" ? "bg-dualis-long-soft text-dualis-long" : "bg-dualis-short-soft text-dualis-short"}`}>
-            {signal.signal}
+            {signalWord(signal)}
           </Badge>
         )}
         {signal.why && <p className="text-lg leading-snug text-kumo-strong"><Rich text={signal.why} /></p>}
       </div>
       {behind.length > 0 && (
-        <ul className="flex flex-col">
-          {behind.map((e) => (
-            <li key={e.id} className="border-b border-kumo-hairline py-2 text-sm text-kumo-default last:border-b-0">
-              {`${day(e.day)} · ${KIND[e.kind]}: `}
-              <EventTitle symbol={symbol} e={e} />
-            </li>
-          ))}
-        </ul>
+        <div className="flex flex-col gap-1">
+          <p className="text-sm text-kumo-subtle">
+            {carrier ? (
+              <>
+                {"The events read as the leading indicator of "}
+                <Link href={itemHref(symbol, `kdriver:${carrier.id}`)} scroll={false} className="font-semibold text-kumo-strong hover:text-kumo-link">{`${carrier.name} ›`}</Link>
+                {", the price driver that carries the turn:"}
+              </>
+            ) : (
+              "The events read as the leading indicator of the price driver that carries the turn:"
+            )}
+          </p>
+          <ul className="flex flex-col">
+            {behind.map((e) => (
+              <EventLine key={e.id} symbol={symbol} e={e} readings={readings} />
+            ))}
+          </ul>
+        </div>
       )}
     </div>
   );
@@ -443,6 +551,7 @@ export function eventCounts(events: Pick<GoldDriverEvent, "kind" | "sourceId">[]
 /** Steps A to E from loaded data (pure: the test renders it). The panel lists the latest events and the Price Drivers only, each with a link to the whole list on the Analysis page. */
 export function ProofView({ symbol, data, panel = false }: { symbol: string; data: ProofData; panel?: boolean }) {
   const { events, arrows, kpis, chart, industryNews, narrative, signal, reversalSince, story } = data;
+  const readings: Readings = { read: data.read, kept: keptByEvent(kpis) };
   const ranked = [...kpis].sort((a, b) => LEVEL_RANK[a.level ?? "none"] - LEVEL_RANK[b.level ?? "none"] || a.rank - b.rank);
   const count = (l: "strong" | "weak") => kpis.filter((k) => k.level === l).length;
   const strong = count("strong");
@@ -468,8 +577,8 @@ export function ProofView({ symbol, data, panel = false }: { symbol: string; dat
       <Drawer id="step-a" openOn={["events"]} icon={<MagnifyingGlassIcon size={18} aria-hidden />} title={<Title big name="A · Price Driver Candidates" conclusion={`${kpis.length} found`} />}>
         <Drawers>
           <Drawer id="events" icon={<CalendarDotsIcon size={16} aria-hidden />} title={<Title name="Events" conclusion={eventCounts(events, industryNews)} />}>
-            <EventsTimeline events={events.map((e) => ({ day: e.day, kind: e.kind, title: decodeEntities(e.title), moved: e.moveId !== null }))} from={chart.price[0]?.date ?? events[0]?.day ?? ""} to={chart.price.at(-1)?.date ?? events.at(-1)?.day ?? ""} />
-            <EventList symbol={symbol} events={panel ? events.slice(-PANEL_EVENTS) : events} industry={industryNews} />
+            <EventsTimeline events={events.map((e) => ({ day: e.day, kind: e.kind, title: decodeEntities(e.title), moved: e.bar != null ? e.moved != null : e.moveId !== null }))} from={chart.price[0]?.date ?? events[0]?.day ?? ""} to={chart.price.at(-1)?.date ?? events.at(-1)?.day ?? ""} />
+            <EventList symbol={symbol} events={panel ? events.slice(-PANEL_EVENTS) : events} industry={industryNews} readings={readings} />
             {panel && events.length > PANEL_EVENTS && <SeeAll symbol={symbol} anchor="events" words={`See all ${events.length} events`} />}
           </Drawer>
           <Drawer icon={<ChartBarIcon size={16} aria-hidden />} title={<Title name="Significant unbiased 1-week moves" conclusion={plural(arrows.length, "move")} />}>
@@ -477,7 +586,7 @@ export function ProofView({ symbol, data, panel = false }: { symbol: string; dat
           </Drawer>
           <Drawer icon={<ListChecksIcon size={16} aria-hidden />} title={<Title name="Events of each significant move" conclusion={`${withEvents} of ${plural(arrows.length, "move")} with an event`} />}>
             <WeekStrip arrows={arrows} />
-            <WeekEvents symbol={symbol} arrows={arrows} industry={industryNews} />
+            <WeekEvents symbol={symbol} arrows={arrows} industry={industryNews} readings={readings} />
           </Drawer>
           <Drawer icon={<LightbulbIcon size={16} aria-hidden />} title={<Title name="Candidates read in those events" conclusion={plural(kpis.length, "candidate")} />}>
             {kpis.length ? <CandidateList symbol={symbol} kpis={kpis} /> : <p className="text-base text-kumo-subtle">Not listed yet.</p>}
@@ -489,7 +598,7 @@ export function ProofView({ symbol, data, panel = false }: { symbol: string; dat
           <Drawers>
             {(panel ? pds : ranked).map((k) => (
               <Drawer key={k.id} title={<Title name={k.name} conclusion={<ConfidenceBadge level={!k.level || k.level === "none" ? "noise" : k.level} />} />}>
-                <ConfidenceBody symbol={symbol} k={k} arrows={arrows} />
+                <ConfidenceBody symbol={symbol} k={k} arrows={arrows} readings={readings} />
               </Drawer>
             ))}
           </Drawers>
@@ -540,7 +649,7 @@ export function ProofView({ symbol, data, panel = false }: { symbol: string; dat
             ) : (
               "Not read yet"
             )} />}>
-        {signal && stepD ? <SignalBody symbol={symbol} signal={signal} events={events} /> : <p className="text-base text-kumo-subtle">Read once the narrative and the reversals of its price drivers are.</p>}
+        {signal && stepD ? <SignalBody symbol={symbol} signal={signal} events={events} kpis={kpis} readings={readings} /> : <p className="text-base text-kumo-subtle">Read once the narrative and the reversals of its price drivers are.</p>}
       </Drawer>
       {/* F (Thierry, call 2026-11-26; Kevin: the last step, after the Signal): what moved the price, episode by episode. */}
       <Drawer id="stock-story" icon={<ChartLineIcon size={18} aria-hidden />} title={<Title big name="F · Stock story" conclusion={story.length ? plural(story.length, "episode") : "Not told yet"} />}>
@@ -564,11 +673,12 @@ export async function ProofSections({ symbol, panel = false }: { symbol: string;
 
 /** The `kdriver:` panel: that candidate's step B (confidence), then its step D (reversal), closed, each title carrying its conclusion. */
 export async function DriverProof({ symbol, k }: { symbol: string; k: GoldKpiDriver }) {
-  const { arrows, reversalSince } = await proofData(symbol);
+  const { arrows, reversalSince, read, kpis } = await proofData(symbol);
+  const readings: Readings = { read, kept: keptByEvent(kpis) };
   return (
     <Drawers>
       <Drawer icon={<SealCheckIcon size={16} aria-hidden />} title={<Title name="B · Price Driver" conclusion={<ConfidenceBadge level={!k.level || k.level === "none" ? "noise" : k.level} />} />}>
-        <ConfidenceBody symbol={symbol} k={k} arrows={arrows} />
+        <ConfidenceBody symbol={symbol} k={k} arrows={arrows} readings={readings} />
       </Drawer>
       <Drawer icon={<TrendUpIcon size={16} aria-hidden />} title={<Title name="D · Reversal" conclusion={trusted(k) ? <ReversalBadge k={k} since={reversalSince.get(k.id)} /> : "Not a price driver"} />}>
         <ReversalBody symbol={symbol} k={k} />

@@ -11,7 +11,7 @@ import type { Db } from "@/db/types";
 import type { Complete } from "@/llm/complete";
 import { testDb } from "@/test/db";
 import { priceDriver, seedPriceDrivers } from "@/test/price-drivers";
-import { analysis, comparablePrice } from "./dimensions/analysis";
+import { analysis } from "./dimensions/analysis";
 import { gatherFacts } from "./dimensions/analysis/facts";
 import { deriveMetrics } from "./dimensions/financials/derive";
 import { fxDim, neededPairs, rateOn } from "./dimensions/fx";
@@ -68,13 +68,20 @@ beforeEach(async () => {
 afterEach(async () => close());
 
 describe("fair value and quote in different currencies (OBE: CAD statements, USD listing)", () => {
-  it("without a stored rate: no narrative asked, a failed fetch names the missing pair", async () => {
+  it("without a stored rate: the narrative is still asked, on the price and the earnings multiple, with no fair value in its facts (Thierry 2026-12-05)", async () => {
     await rebuildValuationGold(db);
-    expect(await comparablePrice(db, OBE)).toEqual({ reason: "fair value in CAD, quote in USD: no CAD/USD exchange rate stored (dimension fx)" });
-    await runDimension(db, analysis, { trigger: "test", ctx: ctx() });
+    await seedPriceDrivers(db, [priceDriver(OBE, 1, "Oil price realised")]);
+    const prompts: string[] = [];
+    const complete: Complete = async (x) => {
+      prompts.push(x.prompt);
+      return fake(x);
+    };
+    await runDimension(db, analysis, { trigger: "test", ctx: { ...ctx(), complete } });
     const [row] = await db.select().from(bronze).where(and(eq(bronze.dimension, "analysis"), eq(bronze.subject, OBE)));
-    expect(row.error).toBe("no narrative: fair value in CAD, quote in USD: no CAD/USD exchange rate stored (dimension fx)");
-    expect(asked).toEqual([]);
+    expect(row.error).toBeNull();
+    expect(asked).toEqual(["narrative"]);
+    expect(prompts[0]).toContain("Earnings multiple against comparable listed companies");
+    expect(prompts[0]).not.toMatch(/fair value/i);
   });
 
   it("stores the CAD/USD rate (bronze -> silver -> gold), shows the fair value in USD with its conversion, and asks ONE narrative", async () => {
@@ -118,11 +125,10 @@ describe("fair value and quote in different currencies (OBE: CAD statements, USD
 
 describe("a ticker with no analysis possible", () => {
   it("writes a failed fetch with a readable reason, never a silent skip", async () => {
-    await db.delete(valuationSyntheses);
-    await rebuildValuationGold(db);
+    await db.delete(gold.quotes);
     await runDimension(db, analysis, { trigger: "test", ctx: ctx() });
     const [row] = await db.select().from(bronze).where(and(eq(bronze.dimension, "analysis"), eq(bronze.subject, OBE)));
-    expect(row.error).toBe("no narrative: no fair value yet (the valuation produced none for this ticker)");
+    expect(row.error).toBe("no narrative: no quote collected for this ticker");
   });
 });
 

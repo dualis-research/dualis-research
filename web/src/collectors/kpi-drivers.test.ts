@@ -1,6 +1,6 @@
 import { asc } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { driverEvents, kpiDrivers, priceMoves } from "@/db/schema/analysis";
+import { driverEvents, eventReadings, kpiDrivers, priceMoves } from "@/db/schema/analysis";
 import { goldNewsItems, goldNewsLinks } from "@/db/schema/news";
 import { documentPages, documents } from "@/db/schema/documents";
 import * as gold from "@/db/schema/gold";
@@ -8,9 +8,10 @@ import * as silver from "@/db/schema/silver";
 import type { Db } from "@/db/types";
 import type { Complete } from "@/llm/complete";
 import { testDb } from "@/test/db";
-import { reversal, seedNote, setReversal } from "@/test/price-drivers";
+import { NO_REACTION, reversal, seedNote, setReversal } from "@/test/price-drivers";
 import type { StoredSeries } from "./dimensions/analysis/series";
 import { driverTests, eventRows, kpiPeriods, kpiSource, measureKpi, parseCandidates, parseFormula, promoteKpis, type KpiPayload } from "./dimensions/kpi-drivers";
+import { tradingDayOf } from "./markets";
 import { marketReactionSource, promoteMarketReactions } from "./dimensions/market-reaction";
 import { indexesFor, localIndex } from "./benchmark";
 import type { SourceContext } from "./types";
@@ -53,7 +54,7 @@ describe("step B, the code half: when a candidate changed, each event crossed wi
   });
 
   it("crosses each event with the KPI and the price: confirms, invalidates, other cause, nothing", () => {
-    const ev = (id: string, kind: "release" | "news" | "filing", day: string, moveId: string | null) => ({ id: `${SYMBOL}|${kind}:${id}`, symbol: SYMBOL, kind, sourceId: id, day, title: id, url: null, stock: -0.1, benchReturn: 0, beta: 1, reaction: -0.1, z: moveId ? -3 : -0.5, bench: "Hang Seng", moveId, rebuiltAt: new Date() });
+    const ev = (id: string, kind: "release" | "news" | "filing", day: string, moveId: string | null) => ({ id: `${SYMBOL}|${kind}:${id}`, symbol: SYMBOL, kind, sourceId: id, day, title: id, url: null, stock: -0.1, benchReturn: 0, beta: 1, reaction: -0.1, z: moveId ? -3 : -0.5, bench: "Hang Seng", moveId, rebuiltAt: new Date(), ...NO_REACTION });
     const periods = [
       { period: "2025-03", periodType: "half" as const, value: 0.06, prior: 0.105, change: -0.045, changeKind: "points" as const, significant: true, why: "w", releaseId: `${SYMBOL}|release:A`, releaseDay: "2025-05-28", cite: null },
       { period: "2025-09", periodType: "half" as const, value: 0.113, prior: 0.112, change: 0.001, changeKind: "points" as const, significant: false, why: "w", releaseId: `${SYMBOL}|release:B`, releaseDay: "2025-12-15", cite: null },
@@ -73,6 +74,36 @@ describe("step B, the code half: when a candidate changed, each event crossed wi
     // A significant unbiased move IS the price moving: no fundamental / market / unknown verdict filters it (rejected, Kevin 2026-11-25).
     expect(rows[0]).not.toHaveProperty("week");
     expect(driverTests(rows, moves)).toEqual({ changes: 2, followed: 1, against: 1, moves: 1, explained: 1, explainedMoveIds: ["M-down"] });
+  });
+
+  it("reads a figure the company renamed over the years as ONE series (Thierry 2026-12-05: services revenue showed 5 half years of 20)", () => {
+    const renamed = new Map([
+      ["hline:segment:product:Provision of treatment services", series("hline:segment:product:Provision of treatment services", "half", "currency", [["2024-03", 423], ["2024-09", 430], ["2025-03", 432]])],
+      ["hline:segment:product:Service segment", series("hline:segment:product:Service segment", "half", "currency", [["2022-03", 300], ["2022-09", 310], ["2023-03", 350], ["2023-09", 380], ["2024-03", 999]])],
+      ["line:segment:business:Services segment", series("line:segment:business:Services segment", "year", "currency", [["2017-09", 500], ["2018-09", 520]])],
+    ]);
+    const got = parseCandidates(JSON.stringify({ candidates: [{ name: "Services revenue", kind: "kpi", why: "w", expected: "up", found: [], series: ["hline:segment:product:Provision of treatment services", "hline:segment:product:Service segment", "made:up"] }] }), renamed);
+    expect(got[0].series).toBe("hline:segment:product:Provision of treatment services | hline:segment:product:Service segment");
+    const m = measureKpi(renamed, got[0], "2016-01")!;
+    expect(m.measure).toMatchObject({ source: "series", periodType: "half", label: "hline:segment:product:Provision of treatment services (2 names over the years), half years" });
+    // Every period of both names; the one both hold keeps the newest name's value.
+    expect([...m.points.keys()].sort()).toEqual(["2022-03", "2022-09", "2023-03", "2023-09", "2024-03", "2024-09", "2025-03"]);
+    expect(m.points.get("2024-03")).toBe(423);
+    expect(kpiPeriods(m.points, m.measure, [], "2016-01").filter((p) => p.change !== null)).toHaveLength(5);
+  });
+
+  it("an event's day = the first session after it came out: the next one when it came out after the close", () => {
+    // Hong Kong closes at 16:00 (08:00 UTC): results at 12:30 trade the same day, at 17:22 the next.
+    expect(tradingDayOf("1161.HK", new Date("2026-11-20T04:30:00Z"))).toBe("2026-11-20");
+    expect(tradingDayOf("1161.HK", new Date("2026-11-20T09:22:00Z"))).toBe("2026-11-21");
+    // 22:30 UTC is already the next morning in Hong Kong, before the open: that day's session.
+    expect(tradingDayOf("1161.HK", new Date("2026-11-19T22:30:00Z"))).toBe("2026-11-20");
+    // New York, summer and winter time: 16:00 local is the close.
+    expect(tradingDayOf("AAPL", new Date("2026-07-01T19:59:00Z"))).toBe("2026-07-01");
+    expect(tradingDayOf("AAPL", new Date("2026-07-01T20:05:00Z"))).toBe("2026-07-02");
+    expect(tradingDayOf("AAPL", new Date("2026-12-01T20:05:00Z"))).toBe("2026-12-01");
+    // A source that dates by day only keeps its day.
+    expect(tradingDayOf("1161.HK", new Date("2026-11-20T00:00:00Z"))).toBe("2026-11-20");
   });
 
   it("keeps any number of candidates of three kinds, where each was read; a series or a formula only for a stored KPI", () => {
@@ -120,8 +151,8 @@ describe("steps A and B end to end on the stored events and moves", () => {
     await db.insert(gold.priceBars).values(bars.map((b) => ({ symbol: "^GSPC", date: b.date, close: 5000, sources: ["yahoo"], alternatives: [] })) as never);
     await db.insert(gold.filings).values({ id: "00000000-0000-4000-8000-0000000000f1", symbol: SYMBOL, registry: "hkex", filingKey: "f1", form: null, title: "Profit Warning", filedAt: new Date(`${day(PW)}T09:00:00Z`), url: "https://example.com/pw", language: "en", sources: ["hkex"] } as never);
     // An INDUSTRY news the same week (matched on an industry term only): as valid an event as the company's own.
-    await db.insert(goldNewsItems).values({ id: NEWS, title: "Hong Kong retail sector under pressure", url: "https://example.com/retail", publisher: "SCMP", summary: null, imageUrl: null, publishedAt: new Date(`${day(PW)}T03:00:00Z`), firstSeenAt: new Date(`${day(PW)}T04:00:00Z`), sources: ["google-news"], symbols: [SYMBOL], markets: ["HK"] } as never);
-    await db.insert(goldNewsLinks).values({ newsItemId: NEWS, symbol: SYMBOL, market: "HK", publishedAt: new Date(`${day(PW)}T03:00:00Z`), firstSeenAt: new Date(`${day(PW)}T04:00:00Z`), matchKinds: ["industry"], matchedTerms: ["Hong Kong retail"], sources: ["google-news"], matches: [{ kind: "industry", term: "Hong Kong retail", sources: ["google-news"] }] } as never);
+    await db.insert(goldNewsItems).values({ id: NEWS, title: "Hong Kong retail sector under pressure", url: "https://example.com/retail", publisher: "SCMP", summary: null, imageUrl: null, publishedAt: new Date(`${day(PW)}T10:00:00Z`), firstSeenAt: new Date(`${day(PW)}T10:30:00Z`), sources: ["google-news"], symbols: [SYMBOL], markets: ["HK"] } as never);
+    await db.insert(goldNewsLinks).values({ newsItemId: NEWS, symbol: SYMBOL, market: "HK", publishedAt: new Date(`${day(PW)}T10:00:00Z`), firstSeenAt: new Date(`${day(PW)}T10:30:00Z`), matchKinds: ["industry"], matchedTerms: ["Hong Kong retail"], sources: ["google-news"], matches: [{ kind: "industry", term: "Hong Kong retail", sources: ["google-news"] }] } as never);
     for (const [n, d, title] of [[1, 150, "Interim Results 2024"], [2, 510, "Interim Results 2025"]] as const) {
       await db.insert(documents).values({ id: DOC(n), symbol: SYMBOL, registry: "hkex", kind: "report", form: null, title, filedAt: new Date(`${day(d)}T06:00:00Z`), language: "en", viewUrl: null, format: "pdf", pageCount: 1, sources: ["hkex"] } as never);
       await db.insert(documentPages).values({ documentId: DOC(n), page: 1, text: `Service margin was ${n === 1 ? "30.0%" : "22.0%"} for the period.` });
@@ -139,7 +170,13 @@ describe("steps A and B end to end on the stored events and moves", () => {
     expect(events.map((e) => [e.kind, e.day]).sort()).toEqual([["filing", day(PW)], ["news", day(PW)], ["release", day(150)], ["release", day(510)]].sort());
     const industry = events.find((e) => e.kind === "news")!;
     const warning = events.find((e) => e.kind === "filing")!;
-    expect(warning).toMatchObject({ bench: "Hang Seng" });
+    // The warning came out at 17:00 Hong Kong time, after the close: its day is the NEXT session, where the stock fell 20%. A
+    // significant day counts alone (Thierry 2026-12-05), the week after is not looked at.
+    expect(warning).toMatchObject({ bench: "Hang Seng", scope: "company", bar: day(PW + 1), basis: "day", moved: "down" });
+    expect(warning.dayReaction).toBeCloseTo(-0.2, 2);
+    expect(industry).toMatchObject({ scope: "industry", bar: day(PW + 1), basis: "day", moved: "down" });
+    // The quiet interim report 10 days later: neither its day nor its week moved.
+    expect(events.find((e) => e.day === day(510))).toMatchObject({ bar: day(510), basis: null, moved: null, moveId: null, weekDays: 5 });
     expect(warning.moveId).not.toBeNull();
     const [move] = await db.select().from(priceMoves);
     expect(move).toMatchObject({ id: warning.moveId, direction: "down", bench: "Hang Seng" });
@@ -152,8 +189,10 @@ describe("steps A and B end to end on the stored events and moves", () => {
       const NOTE = "I think the market only cares about the service margin here.";
       if (system.includes("PRICE DRIVER CANDIDATES of one stock")) {
         // Step A reads the events whose week was a significant unbiased move: the profit warning AND the industry news, not the quiet reports.
-        expect(prompt).toContain(`M1 ${day(PW)} Filing: Profit Warning (the stock moved -`);
-        expect(prompt).toContain(`M2 ${day(PW)} News: Hong Kong retail sector under pressure (the stock moved -`);
+        expect(prompt).toContain(`M1 ${day(PW)} Filing: Profit Warning (the stock moved -20.0% beyond the Hang Seng on ${day(PW + 1)}, the day it first traded on it)`);
+        expect(prompt).toContain(`M2 ${day(PW)} Industry news: Hong Kong retail sector under pressure (the stock moved -`);
+        // What each event says, from its stored reading: the headline only when its text could not be read.
+        expect(prompt).toContain("  Says (headline only, its text could not be read): Summary of Profit Warning");
         expect(prompt).not.toContain("M3 ");
         expect(system).toContain("every event listed is valid, an industry news as much as a company one");
         expect(system).not.toMatch(/macro \(oil|is not\./);
@@ -165,9 +204,17 @@ describe("steps A and B end to end on the stored events and moves", () => {
               { name: "Store count", kind: "kpi", why: "Reach.", expected: "up", found: ["M2"], series: null, formula: null },
               { name: "Beauty licence rules", kind: "policy", why: "Who may operate.", expected: "up", found: ["M1"], series: null, formula: null },
             ],
+            events: [{ event: "M1", rejected: [{ name: "Revenue growth", why: "revenue was flat that half" }] }, { event: "M2", rejected: [] }, { event: "M7", rejected: [{ name: "X", why: "y" }] }],
           }),
           model: "fake",
         };
+      }
+      if (system.startsWith("You read the events of a listed company")) {
+        // One sentence per event: a release from its pages, the others from their headline (no text stored here).
+        const labels = [...prompt.matchAll(/^(E\d+) \S+ [^:]+: (.*)$/gm)];
+        if (prompt.includes("Interim Results 2025")) expect(prompt).toContain("TEXT:\nService margin was 22.0% for the period.");
+        if (prompt.includes("Profit Warning")) expect(prompt).toContain("TEXT: not available, headline only.");
+        return { text: JSON.stringify({ events: labels.map((m) => ({ event: m[1], summary: `Summary of ${m[2]}` })) }), model: "fake" };
       }
       if (system.includes("ONE candidate price driver that is not a figure")) {
         // Titles only, never the price.
@@ -193,9 +240,11 @@ describe("steps A and B end to end on the stored events and moves", () => {
       }
       if (system.startsWith("You shorten ONE verdict")) return { text: "Thin: the price moved on other facts.", model: "fake" };
       // Step B: the confidence reads the event table and the two tests on every significant move, no week verdict.
-      expect(prompt).toContain("B) 1 significant unbiased 1-week moves: the candidate changed on the first day of ");
+      expect(prompt).toContain("B) 1 significant unbiased 1-week moves: the candidate changed at an event of ");
       expect(prompt).not.toMatch(/fundamental|judged/);
-      expect(prompt).toMatch(/Filing: Profit Warning\. (KPI|Candidate).*; price -\d+\.\d% beyond the Hang Seng over 5 trading days \(\d+\.\dx its usual move\), a significant unbiased move\. Result: (confirms|other cause)\./);
+      expect(prompt).toMatch(/Filing: Profit Warning\. (KPI|Candidate).*; price on the day of \(\d{4}-\d\d-\d\d\) -20\.0% beyond the Hang Seng \(\d+\.\dx its usual 1-day move\), a significant move: the day counts alone\. Result: (confirms|other cause)\./);
+      // A quiet day leaves the week after to say whether the market reacted late.
+      expect(prompt).toMatch(/Results release: Interim Results 2025\..*, a quiet day; the week after [+-]\d+\.\d% beyond the Hang Seng over the 5 trading days from that day \(\d+\.\dx its usual 5-day move\), no significant move\. Result: nothing moved\./);
       expect(prompt).toContain(NOTE);
       // The architecture's word « noise » is stored as `none`.
       return { text: JSON.stringify({ level: prompt.includes("Store count") ? "noise" : "weak", reason: "Thin evidence." }), model: "fake" };
@@ -210,6 +259,12 @@ describe("steps A and B end to end on the stored events and moves", () => {
     expect(ks.map((k) => [k.name, k.kind, k.expected, k.level, k.signal, k.reversal])).toEqual([["Service margin", "kpi", "up", "weak", null, null], ["Store count", "kpi", "up", "none", null, null], ["Beauty licence rules", "policy", "up", "weak", null, null]]);
     expect(ks.map((k) => k.id)).toEqual([`${SYMBOL}:kpi:service-margin`, `${SYMBOL}:kpi:store-count`, `${SYMBOL}:kpi:beauty-licence-rules`]);
     expect(ks[0].foundIn).toEqual([warning.id]);
+    // What the AI read in each event the price moved on and in each release, and the candidates it set aside (an unknown label dropped).
+    const readings = await db.select().from(eventReadings).orderBy(asc(eventReadings.id));
+    expect(readings.map((r) => r.id).sort()).toEqual(events.map((e) => e.id).sort());
+    expect(readings.find((r) => r.id === warning.id)).toMatchObject({ summary: "Summary of Profit Warning", basis: "title", rejected: [{ name: "Revenue growth", why: "revenue was flat that half" }] });
+    expect(readings.find((r) => r.id.includes(DOC(2)))).toMatchObject({ summary: "Summary of Interim Results 2025", basis: "text", rejected: [] });
+    expect(pw(ks[0])).toMatchObject({ bar: day(PW + 1), basis: "day" });
     // A candidate deduced from the industry news alone.
     expect(ks[1].foundIn).toEqual([industry.id]);
     // The two tests, counted by code: the margin drop came with the one move, the store count never changed.
@@ -242,7 +297,7 @@ describe("steps A and B end to end on the stored events and moves", () => {
     await promoteKpis(db, [{ id: "c", subject: SYMBOL, error: null, payload: { ...payload, drivers: payload.drivers }, fetchedAt: new Date() } as never]);
     const again = await db.select().from(kpiDrivers).orderBy(asc(kpiDrivers.rank));
     expect(again.map((k) => [k.level, k.signal, k.reversal?.why ?? null])).toEqual([["weak", "weak", "The margin is turning up."], ["none", null, null], ["weak", "weak", "The margin is turning up."]]);
-    expect((await db.select().from(silver.judgments)).map((j) => j.subjectKind).sort()).toEqual(["candidate-changes", "event-announces", "event-announces", "kpi-candidates", "kpi-moves", "kpi-read", "kpi-read", "kpi-reason", "kpi-reason", "kpi-reason", "kpi-verdict", "kpi-verdict", "kpi-verdict"]);
+    expect((await db.select().from(silver.judgments)).map((j) => j.subjectKind).sort()).toEqual(["candidate-changes", "event-announces", "event-announces", "event-reading", "event-reading", "event-reading", "event-reading", "kpi-candidates", "kpi-moves", "kpi-read", "kpi-read", "kpi-reason", "kpi-reason", "kpi-reason", "kpi-verdict", "kpi-verdict", "kpi-verdict"]);
   });
 
   it("measures each stock against its OWN market's index", () => {
@@ -255,7 +310,7 @@ describe("steps A and B end to end on the stored events and moves", () => {
 describe("step A: a reported figure is a kpi (Kevin 2026-11-26, Water Oasis's dividend tested 0-0 as a policy)", () => {
   it("the prompt keeps policy and industry for what no reported figure measures, and cites no figure as a policy", async () => {
     const { CANDIDATES_SYSTEM, CANDIDATES_QUESTION } = await import("./dimensions/kpi-drivers");
-    expect(CANDIDATES_QUESTION).toBe("kpi-candidates@v6");
+    expect(CANDIDATES_QUESTION).toBe("kpi-candidates@v7");
     expect(CANDIDATES_SYSTEM).toContain("Whatever the company reports as a figure, in its statements or its text (an amount, a per-share amount, a ratio, a count), is a kpi, even when a decision sets it.");
     expect(CANDIDATES_SYSTEM).toContain("of a kind no figure the company reports measures");
     expect(CANDIDATES_SYSTEM).not.toMatch(/dividend cut/);

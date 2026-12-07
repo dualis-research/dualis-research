@@ -31,7 +31,9 @@ import { NO_TRUSTED_DRIVER } from "../analysis";
 import { holdsNarrative } from "../analysis/prompt";
 import { notesText } from "@/inputs/notes";
 import { trustedDrivers } from "../analysis/price-drivers";
-import { marketKey, marketLine, narrativeOf, pathLines, priceAndFairValue, SIDE } from "../analysis/thesis";
+import { latestPrice, marketKey, marketLine, narrativeOf, pathLines, SIDE } from "../analysis/thesis";
+import { multiplesOf } from "../analysis/multiples";
+import { seriesCatalog } from "../analysis/series";
 import { DAY, KIND, KPI_YEARS, storedEvents, withNotes } from "../kpi-drivers";
 import { kpiChange, kpiValue, periodWords } from "../kpi-drivers/steps";
 import { stripDashes } from "@/llm/dashes";
@@ -48,7 +50,7 @@ export * from "./documents";
  * is in CONTINUATION (weak | strong) of the narrative, in REVERSAL against it (weak | strong; an inflection on a
  * pessimistic story, a crack on an optimistic one), or noise; with its own direction, whether the change lasts, how big
  * it is and how much the price already moved. The judge decides every word; no threshold, no rule from `expected`.
- * Stable on fundamentals (Kevin 2026-11-12): the key holds the facts and the price and fair value in 5% buckets, never
+ * Stable on fundamentals (Kevin 2026-11-12): the key holds the facts and the price in 5% buckets, never
  * today's date or the live price, and the judge reads its own last reading (outside the key). Thierry's inputs are in
  * the prompt, outside the key.
  */
@@ -57,8 +59,10 @@ export const REVERSAL_DIMENSION = "kpi-reversal";
 /**
  * v4 (Kevin 2026-11-25, step D): continuation (weak | strong), reversal (weak | strong) or noise, read against the
  * narrative; the strength is the judge's on both sides (no clamp by code). v3 gave a strength to a reversal only.
+ * v5 (Thierry 2026-12-05): no fair value in the prompt; priced in is read on the price path and the earnings multiple
+ * against comparable companies.
  */
-export const REVERSAL_QUESTION = "kpi-reversal@v4";
+export const REVERSAL_QUESTION = "kpi-reversal@v5";
 export const REVERSAL_SUBJECT_KIND = "kpi-reversal";
 /** The recent events a leading indicator is read in (news, filings, industry included). */
 export const LEADING_DAYS = 180;
@@ -69,7 +73,7 @@ export const REVERSAL_SYSTEM = [
   "1) intrinsic: the driver's OWN direction on its latest reported value (up = the KPI rises, or the policy or industry fact turns more favourable to the company). state = continuing-to-rise or continuing-to-fall (it keeps going the way of the periods before), reversing-up or reversing-down (its latest change breaks the direction of the periods before it, or swings by a size that changes the story; up or down = where it goes NOW), flat (no change that matters). period = the period label you read it on (copied exactly), null for a policy or industry fact. why = at most 20 words, with the figures.",
   "2) leading: among the recent events listed (news, filings, the industry included), is there a leading indicator that the driver will change SOON, before the next report prints it (bookings full ahead of the next half's revenue; a competitor closing stores ahead of market share; a policy under consideration)? probability = high / medium / low that the driver turns within the next report, none when no event says anything about it. events = the labels you read it in, copied exactly ([] when none). why = at most 20 words, naming the event's fact.",
   "3) durability: structural = the change lasts as the market projects earnings forward, the business running with no extraordinary circumstance (normalized earnings); temporary = it does not: a one-off contract, a volatile input price, demand pulled forward, over-earning after cutting costs the business needs, a one-off charge; n-a when nothing turns. magnitude = the driver's own figure that changed: from and to with their periods, the change, and size: material (big enough to move the stock: a backlog that doubles) or small (a 3% difference); null when it has no figure or nothing moved.",
-  "4) pricedIn: how much of the driver's turn the price has ALREADY moved, read from the price path and where the price sits against the fair value: none, partly, fully.",
+  "4) pricedIn: how much of the driver's turn the price has ALREADY moved, read from the price path and the earnings multiple against comparable companies: none, partly, fully.",
   "5) bottom line, against the narrative. stance: read the narrative and what it says the market believes about THIS driver, then say whether the driver (on its own value, or through a leading indicator the analyst would act on) is in REVERSAL against that belief (against: on a pessimistic story things get better than the market believes, on an optimistic one they get worse), in CONTINUATION of it (with: the story gets stronger), or noise (none: nothing moves, or it does not bear on the story). It is your reading of the story's words, never a mechanical rule from the direction. strength = how strong that reversal or continuation is, strong or weak: strong needs a structural AND material change on a driver the market clearly trades on (a weak-confidence driver rarely gives a strong one); a temporary or small change is weak at most; a move of the market at large, a rate, a commodity or trading is noise; noise whenever stance is none. direction = which way the driver itself goes (up or down), null when nothing moves. headline = the driver's state in 4 to 5 words with its key number, like a chart label (« H1 net income down 47% »), null when nothing moves. why = ONE plain sentence of at most 15 words a reader understands at once: the business cause and the figure.",
   "citations = the sentences of the company documents given that your reading rests on, copied EXACTLY as printed, with the label and page each sits on ([] when no document says it).",
   "Leverage is read against earnings (net debt / EBITDA, interest cover), never against the market cap. Decide yourself, as the analyst would; never a fixed threshold. No em dash. JSON only, no prose, no code fence:",
@@ -155,7 +159,8 @@ export type ReversalInput = {
   k: GoldKpiDriver;
   events: GoldDriverEvent[];
   pages: ReadPages;
-  market: Awaited<ReturnType<typeof priceAndFairValue>>;
+  market: Awaited<ReturnType<typeof latestPrice>>;
+  /** The price path, then the earnings multiple against comparable companies (in the prompt, outside the key). */
   path: string;
   /** Thierry's inputs on the ticker: in the prompt, outside the key. */
   notes?: string | null;
@@ -176,7 +181,7 @@ function ownLines(k: GoldKpiDriver): string {
 
 /**
  * One Price Driver read against the narrative (step D): one stored reading per input (the narrative, the driver's
- * values, the recent events, the pages read, the price and fair value in 5% buckets). Today's date, the live price and
+ * values, the recent events, the pages read, the price in 5% buckets). Today's date, the live price and
  * the judge's own last reading are in the prompt, never in the key.
  */
 export async function reversalOf(db: Db, complete: Complete, x: ReversalInput): Promise<DriverReversal> {
@@ -209,7 +214,7 @@ export async function reversalOf(db: Db, complete: Complete, x: ReversalInput): 
     facts,
     "",
     `Today: ${now.toISOString().slice(0, 10)}. ${marketLine(x.market)}`,
-    "The price path and the fair value over time:",
+    "The price path, and how the market prices its earnings:",
     x.path,
     "",
     "Company documents (the pages where management explains the period):",
@@ -243,18 +248,19 @@ export type ReversalPayload = { symbol: string; side: ThesisSide; version: strin
 
 /** Every trusted Price Driver of one ticker, read against its narrative. */
 export async function judgeReversals(db: Db, complete: Complete, symbol: string, narrative: GoldNarrative, trusted: GoldKpiDriver[], now = new Date()): Promise<ReversalPayload> {
-  const [{ events }, pages, market, path, [profile], notes] = await Promise.all([
+  const [{ events }, pages, market, path, [profile], notes, multiples] = await Promise.all([
     storedEvents(db, symbol),
     pagesToRead(db, symbol, now),
-    priceAndFairValue(db, symbol),
+    latestPrice(db, symbol),
     pathLines(db, symbol, now),
     db.select().from(gold.companyProfiles).where(eq(gold.companyProfiles.symbol, symbol)),
     notesText(db, symbol),
+    seriesCatalog(db, symbol).then((catalog) => multiplesOf(db, symbol, catalog)),
   ]);
   const company = `${symbol}${profile?.name ? ` (${profile.name})` : ""}${profile?.industry ? `, ${profile.industry}` : ""}. ${profile?.description ?? ""}`.trim();
   const reversals: ReversalPayload["reversals"] = [];
   for (const k of trusted) {
-    reversals.push({ id: k.id, name: k.name, reversal: await reversalOf(db, complete, { symbol, company, narrative, belief: k.marketBelief ?? null, k, events, pages, market, path, notes, now }) });
+    reversals.push({ id: k.id, name: k.name, reversal: await reversalOf(db, complete, { symbol, company, narrative, belief: k.marketBelief ?? null, k, events, pages, market, path: `${path}\n${multiples.text}`, notes, now }) });
   }
   return { symbol, side: narrative.side, version: narrative.version, reversals };
 }

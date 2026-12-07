@@ -7,7 +7,7 @@ import { analysedSymbols } from "../watchlist";
 import { fnv, gatherFacts } from "./facts";
 import { priceDriversText, trustedDrivers } from "./price-drivers";
 import { ANALYSIS_SYSTEM, ANALYSIS_VERSION, analysisPrompt, beliefsOf, parseAnalysis, type PreviousThesis } from "./prompt";
-import { comparablePrice, thesisId } from "./thesis";
+import { thesisId } from "./thesis";
 
 export * from "./thesis";
 export * from "./price-drivers";
@@ -31,10 +31,9 @@ export const analysisSource: Source = {
   concurrency: PARALLEL,
   async fetch(symbol: string, ctx: SourceContext): Promise<FetchOutcome> {
     if (!ctx.db) throw new Error("analysis: needs the database");
-    // The price and the fair value are inputs of the narrative and of its side: without both, no call, said by name.
-    const market = await comparablePrice(ctx.db, symbol);
-    if ("reason" in market) return { request: { symbol }, httpStatus: null, error: `no narrative: ${market.reason}` };
     const facts = await gatherFacts(ctx.db, symbol);
+    // The price is an input of the narrative and of its side (read against earnings and comparable companies): none, no call.
+    if (!facts.quote) return { request: { symbol }, httpStatus: null, error: "no narrative: no quote collected for this ticker" };
     if (!facts.hasFinancials) return { request: { symbol }, httpStatus: null, error: "no financial statements collected for this ticker (no annual revenue, reported or derivable)" };
     // The narrative rests on the Price Drivers only (step B): none = nothing to write on, never an invented reason.
     const trusted = await trustedDrivers(ctx.db, symbol);
@@ -55,7 +54,7 @@ export const analysisSource: Source = {
     const previous = (await ctx.db.select({ analysis: analyses.analysis, side: analyses.side }).from(analyses).where(eq(analyses.symbol, symbol)).orderBy(desc(analyses.createdAt)).limit(5)).find(isCurrent);
     const labelOf = new Map([...labels].map(([l, id]) => [id, l]));
     const prev: PreviousThesis | null = previous
-      ? { side: previous.analysis.side, sideWhy: previous.analysis.sideWhy ?? null, confidence: previous.analysis.confidence ?? null, narrative: previous.analysis.narrative, narrativeDetail: previous.analysis.narrativeDetail ?? null, beliefs: beliefsOf(previous.analysis).map((b) => ({ priceDriver: labelOf.get(b.kpiDriverId) ?? null, belief: b.belief })) }
+      ? { side: previous.analysis.side, sideWhy: previous.analysis.sideWhy ?? null, confidence: previous.analysis.confidence ?? null, narrative: previous.analysis.narrative, narrativeDetail: previous.analysis.narrativeDetail ?? null, driversWhy: previous.analysis.driversWhy ?? null, beliefs: beliefsOf(previous.analysis).map((b) => ({ priceDriver: labelOf.get(b.kpiDriverId) ?? null, belief: b.belief })) }
       : null;
     const prompt = analysisPrompt(facts.text, pds.text, [...labels.keys()], prev);
     const first = await ctx.complete({ system: ANALYSIS_SYSTEM, prompt });
@@ -75,7 +74,7 @@ export const analysisSource: Source = {
 export const analysis: Dimension = {
   name: ANALYSIS_DIMENSION,
   description:
-    "Step C (docs/architecture.md). Per ticker, given the current price, the fair value and its range, Thierry's notes and the Price Drivers: does the market hold a narrative that explains why the stock sits below its fair value (pessimistic) or above it (optimistic), with what confidence (strong, weak, noise), and which Price Drivers explain it, one sentence each (stored on the Price Driver). The model decides side and confidence, no coded rule. Kept word for word unless the facts change; once per input hash. No Price Driver = no call, a failed fetch saying so.",
+    "Step C (docs/architecture.md). Per ticker, given the current price, its P/E against comparable companies (no fair value, Thierry 2026-12-05), Thierry's notes and the Price Drivers: does the market hold a narrative that explains why it prices the company's earnings below comparable companies (pessimistic) or above them (optimistic), with what confidence (strong, weak, noise), which Price Drivers explain it, one sentence each (stored on the Price Driver), and why those. The model decides side and confidence, no coded rule. Kept word for word unless the facts change; once per input hash. No Price Driver = no call, a failed fetch saying so.",
   sources: [analysisSource],
   subjects: analysedSymbols,
   promote: promoteAnalysis,
@@ -113,7 +112,7 @@ export async function rebuildAnalysisGold(db: Db): Promise<void> {
   for (const symbol of symbols) {
     const a = latest.get(symbol);
     if (!a) continue;
-    nar.push({ id: thesisId(symbol, a.side), symbol, side: a.side, sideWhy: a.analysis.sideWhy ?? null, confidence: a.analysis.confidence ?? null, text: a.analysis.narrative, detail: a.analysis.narrativeDetail ?? null, version: thesisVersion(a.analysis), asOf: a.createdAt });
+    nar.push({ id: thesisId(symbol, a.side), symbol, side: a.side, sideWhy: a.analysis.sideWhy ?? null, confidence: a.analysis.confidence ?? null, text: a.analysis.narrative, detail: a.analysis.narrativeDetail ?? null, driversWhy: a.analysis.driversWhy ?? null, version: thesisVersion(a.analysis), asOf: a.createdAt });
     for (const b of beliefsOf(a.analysis)) beliefs.push({ symbol, id: b.kpiDriverId, belief: b.belief });
   }
   // Only a narrative step C read as noise: one written before step C had a confidence keeps its readings until it is read again.

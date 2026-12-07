@@ -1,18 +1,18 @@
 import { and, desc, eq, gte, isNotNull } from "drizzle-orm";
 import { quoteStamp } from "../intraday-price";
 import { consensus } from "@/db/schema/consensus";
-import { driverEvents, fairValues, priceMoves } from "@/db/schema/analysis";
+import { driverEvents, priceMoves } from "@/db/schema/analysis";
 import { revenueStreams, valuations, type GoldRevenueStream } from "@/db/schema/financials";
-import { valuationReports } from "@/db/schema/valuation";
 import * as gold from "@/db/schema/gold";
 import type { Db } from "@/db/types";
 import { notesText } from "@/inputs/notes";
 import { seriesCatalog, type StoredSeries } from "./series";
-import { fairValueHistoryLine } from "./thesis";
+import { multiplesOf } from "./multiples";
 import { HISTORY_YEARS } from "@/collectors/history";
 
 /**
  * Everything one analysis reads about a ticker, as plain text for the model, all from gold.
+ * No fair value (Thierry 2026-12-05): the price is read against the earnings multiple of comparable companies.
  * The quote enters the hash only as a 15% bucket: a daily price tick never re-asks, a real move does.
  */
 export type AnalysisFacts = { symbol: string; text: string; hash: string; catalog: Map<string, StoredSeries>; quote: { close: number; date: string; currency: string | null } | null; currency: string | null; hasFinancials: boolean };
@@ -188,8 +188,6 @@ export async function gatherFacts(db: Db, symbol: string): Promise<AnalysisFacts
   const [quote] = await db.select().from(gold.quotes).where(eq(gold.quotes.symbol, symbol));
   const [valuation] = await db.select().from(valuations).where(eq(valuations.symbol, symbol));
   const cons = await db.select().from(consensus).where(eq(consensus.symbol, symbol));
-  const [fairValue] = await db.select().from(fairValues).where(eq(fairValues.symbol, symbol));
-  const [vreport] = await db.select({ summary: valuationReports.summary }).from(valuationReports).where(eq(valuationReports.symbol, symbol));
   const catalog = await seriesCatalog(db, symbol);
   const currency = valuation?.currency ?? profile?.currency ?? null;
   const streams = await db.select().from(revenueStreams).where(eq(revenueStreams.symbol, symbol));
@@ -234,18 +232,15 @@ export async function gatherFacts(db: Db, symbol: string): Promise<AnalysisFacts
   const notes = await notesText(db, symbol);
 
   const q = quote ? { close: quote.close, date: quote.date, currency: quote.currency, stamp: quoteStamp(quote) } : null;
-  const fvLine = fairValue
-    ? `Fair value (weighted from several valuation methods): ${fmt(fairValue.value, "per-share")} ${fairValue.currency ?? ""}${fairValue.low !== null && fairValue.high !== null ? `, range ${fmt(fairValue.low, "per-share")} to ${fmt(fairValue.high, "per-share")}` : ""}; ${fairValue.method ?? ""}.${vreport ? ` ${vreport.summary}` : ""}`
-    : "Fair value: none yet (no valuation ran).";
-  // How the fair value moved (the model weighs it when it decides the side of the story): out of the hash, its bucket is in.
-  const fvHistory = await fairValueHistoryLine(db, symbol);
-  const fvBucket = fairValue && fairValue.value > 0 ? Math.round(Math.log(fairValue.value) / Math.log(1.15)) : "none";
+  // No fair value here (Thierry 2026-12-05: not trusted): where the market prices the company is read on its earnings
+  // multiple against comparable companies. The multiples move with every tick: they enter the hash as 15% buckets.
+  const multiples = await multiplesOf(db, symbol, catalog);
   const priceLine = q ? `Quote: ${fmt(q.close, "per-share")} ${q.currency ?? ""} (${q.stamp}); market cap at that price ${valuation?.marketCap ? fmt(valuation.marketCap) : "n/a"}, EV/EBITDA now ${fmt(valuation?.evEbitda, "multiple")}.` : "Quote: none.";
   const bucket = q && q.close > 0 ? Math.round(Math.log(q.close) / Math.log(1.15)) : "none";
   return {
     symbol,
-    text: `${priceLine}\n${fvLine}\n${fvHistory}\n${stable}${leverage ? `\n\n${leverage}` : ""}${moves.text ? `\n\n${moves.text}` : ""}${notes ? `\n\n${notes}` : ""}`,
-    hash: fnv(`${stable}\nprice-bucket:${bucket}\nfair-value-bucket:${fvBucket}`),
+    text: `${priceLine}\n${multiples.text}\n${stable}${leverage ? `\n\n${leverage}` : ""}${moves.text ? `\n\n${moves.text}` : ""}${notes ? `\n\n${notes}` : ""}`,
+    hash: fnv(`${stable}\nprice-bucket:${bucket}\nmultiples:${multiples.bucket}`),
     catalog,
     quote: q,
     currency,
