@@ -1,6 +1,7 @@
 import { cache } from "react";
 import { getSql } from "./db";
 import type { ResearchCategory } from "./model";
+import { COVERS } from "./covers";
 import { currentSubstackUrl } from "./substack";
 import { slugOf, SUMMARIES } from "./summaries";
 
@@ -19,7 +20,7 @@ export type Publication = {
   topics: string[];
   /** The portal shelf, filed once by the collector; null until it ran on this post. */
   category: ResearchCategory | null;
-  /** The photo behind the cover (the company or its industry, Wikimedia Commons), its credit and Commons page; null until picked. */
+  /** The photo behind the cover (the company or its industry, Wikimedia Commons), its credit and Commons page: the owner's choice (`lib/covers.ts`), else the collector's pick; null until picked. */
   photo: { url: string; credit: string; link: string } | null;
 };
 
@@ -46,7 +47,7 @@ export const getPublications = cache(async (): Promise<Publication[]> => {
     tickers: (r.tickers as string[]) ?? [],
     topics: (r.topics as string[]) ?? [],
     category: (r.research_category as ResearchCategory | null) ?? null,
-    photo: r.cover_photo_url ? { url: String(r.cover_photo_url), credit: String(r.cover_photo_credit), link: String(r.cover_photo_link) } : null,
+    photo: COVERS[String(r.id)] ?? (r.cover_photo_url ? { url: String(r.cover_photo_url), credit: String(r.cover_photo_credit), link: String(r.cover_photo_link) } : null),
   }));
 });
 
