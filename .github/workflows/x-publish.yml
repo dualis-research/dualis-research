@@ -15,6 +15,8 @@ permissions:
 
 jobs:
   publish:
+    # The server's timer posts once COLLECT_ON_SERVER = true (web/deploy/collector/README.md): two posters would rotate the same token.
+    if: ${{ vars.COLLECT_ON_SERVER != 'true' }}
     runs-on: ubuntu-24.04
     defaults:
       run:

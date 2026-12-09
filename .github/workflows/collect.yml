@@ -34,6 +34,9 @@ permissions:
 
 jobs:
   collect:
+    # Once the collector runs on the Dualis server (repo variable COLLECT_ON_SERVER = true, web/deploy/collector/README.md)
+    # its timers own the schedule: a scheduled start from dualis-cron does nothing here, a run started by hand still works.
+    if: ${{ !(vars.COLLECT_ON_SERVER == 'true' && github.event.inputs.trigger == 'schedule') }}
     # 24.04: Chrome is on the image (content-visuals captures news pages with it); ffmpeg added below (its card video).
     runs-on: ubuntu-24.04
     defaults:

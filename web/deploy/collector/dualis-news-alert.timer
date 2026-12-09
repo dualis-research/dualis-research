@@ -1,0 +1,9 @@
+[Unit]
+Description=Dualis critical news check, every 6 hours
+
+[Timer]
+OnCalendar=*-*-* 00/6:40:00 UTC
+Persistent=false
+
+[Install]
+WantedBy=timers.target
