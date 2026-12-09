@@ -60,3 +60,20 @@ describe("report summaries (lib/summaries.ts)", () => {
     }
   });
 });
+
+describe("cover photos chosen by the owner (lib/covers.ts)", () => {
+  it("are keyed by a report id and point at a Wikimedia Commons file with its credit", async () => {
+    const { COVERS } = await import("./covers");
+    for (const [id, photo] of Object.entries(COVERS)) {
+      expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+      expect(photo.url).toMatch(/^https:\/\/upload\.wikimedia\.org\/wikipedia\/commons\//);
+      expect(photo.link).toMatch(/^https:\/\/commons\.wikimedia\.org\/wiki\/File:/);
+      expect(photo.credit).toMatch(/^Photo: .+, /);
+    }
+    expect(COVERS["2410d5eb-4f53-47a5-8b80-ab2e390b77cc"]).toEqual({
+      url: "https://upload.wikimedia.org/wikipedia/commons/thumb/2/25/Ai_Alem_museum.jpg/2048px-Ai_Alem_museum.jpg",
+      credit: "Photo: Dauren Nabijan, CC0",
+      link: "https://commons.wikimedia.org/wiki/File:Ai_Alem_museum.jpg",
+    });
+  });
+});
