@@ -63,8 +63,8 @@ const CORE_SETUP = {
   icon: "inflection",
   lead: "The core setup we look for.",
   body: [
-    "Consensus often extrapolates a recent trend linearly, which can lead to turning points in the fundamentals getting mispriced in both directions. Businesses priced for permanent decline can re-rate sharply on structural improvement. Stocks priced on a growth story can de-rate hard if growth slows.",
-    "Operating inflections, technological inflections, policy driven inflections, can all drive incremental buyers/sellers as narratives evolve. At the tails, narrative and fundamentals reinforce each other, so outcomes are more lopsided than consensus models assume, which can lead to higher alpha generation.",
+    "Consensus often extrapolates a recent trend linearly, which can lead to turning points where the fundamentals get mispriced. Businesses priced for secular decline can re-rate sharply on structural improvement. Stocks priced on an aggressive growth story can de-rate sharply if growth slows.",
+    "Operating inflections, technological inflections, and policy driven inflections can all drive incremental buyers/sellers as narratives evolve. At the tails, narratives and fundamentals reinforce each other, so outcomes are often more lopsided than consensus models assume, which can lead to higher alpha generation.",
   ],
 } as const;
 
