@@ -6,9 +6,16 @@ set -euo pipefail
 root=/srv/collector
 out=$(mktemp)
 trap 'rm -f "$out"' EXIT
-docker run --rm -it -v "$root/home:/home/node" dualis-collector sh -c "npx -y @anthropic-ai/claude-code setup-token" | tee "$out"
+# A 400-column terminal: on a narrow one the token is printed over two lines and only its first line was saved
+# (2026-12-09: 79 of 108 characters, every Claude call answered 401).
+docker run --rm -it -v "$root/home:/home/node" dualis-collector sh -c "stty cols 400; npx -y @anthropic-ai/claude-code setup-token" | tee "$out"
 token=$(grep -ao 'sk-ant-oat[A-Za-z0-9_-]*' "$out" | tail -1)
 [ -n "$token" ] || { echo "no token printed, nothing saved"; exit 1; }
+# Saved only once Claude answers on it: a cut or refused token never replaces a working login.
+if ! docker run --rm -e CLAUDE_CODE_OAUTH_TOKEN="$token" -v "$root/home:/home/node" dualis-collector \
+  sh -c "npx -y @anthropic-ai/claude-code -p 'Reply with the word ok'" > /dev/null 2>&1; then
+  echo "Claude refused this token (${#token} characters), nothing saved: run dualis-claude-login again"; exit 1
+fi
 umask 077
 printf 'CLAUDE_OAUTH_TOKEN=%s\n' "$token" > "$root/claude.env"
 chown deploy:deploy "$root/claude.env"
