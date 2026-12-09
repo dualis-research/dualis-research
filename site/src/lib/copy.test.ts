@@ -141,6 +141,21 @@ describe("site copy and colours", () => {
     expect(css).toMatch(/\.ef-edge-false \{\s*opacity: 0;/);
   });
 
+  // The owner 2026-12-09: two smaller setups under Inflections, half the width each; Special situations in his words.
+  it("carries the two smaller setups of 2026-12-09", () => {
+    const text = (end: string) => files.find((f) => f.path.endsWith(end))?.text ?? "";
+    const page = text(join("app", "investment-process", "page.tsx"));
+    expect(page).not.toMatch(/Value unlocks|icon: "unlock"/);
+    const setups = page.slice(page.indexOf("const SETUPS"), page.indexOf("export default"));
+    expect(setups.match(/title: "/g)).toHaveLength(2);
+    expect(page).toContain('title: "Low-beta quality"');
+    expect(page).toContain(
+      'body: "Spin-offs, restructurings, mergers and index changes. Forced sellers and complex structures can set prices on mechanics, which provides opportunities for assets to reprice on fundamentals."',
+    );
+    expect(text(join("components", "cards.tsx"))).not.toContain('"unlock"');
+    expect(text(join("app", "globals.css"))).toMatch(/\.setups \{[^}]*grid-template-columns: repeat\(2, 1fr\);/);
+  });
+
   // Thierry 2026-11-30: on a phone or tablet the carousel's hidden side cards stay in place, never pushed aside where
   // they made the page wider than the screen.
   it("keeps the carousel's hidden cards inside a small screen", () => {

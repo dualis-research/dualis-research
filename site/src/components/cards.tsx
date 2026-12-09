@@ -7,7 +7,7 @@ import type { ReactNode } from "react";
  */
 
 export type Suit = "spade" | "heart" | "club" | "diamond";
-export type CardIcon = "small-caps" | "cycle" | "globe" | "themes" | "inflection" | "unlock" | "lever" | "target";
+export type CardIcon = "small-caps" | "cycle" | "globe" | "themes" | "inflection" | "lever" | "target";
 /** `title` names the card (key, labels); `heading`, when set, is how it prints (e.g. a superscript). */
 export type Card = { suit: Suit; icon: CardIcon; title: string; heading?: ReactNode; line: string };
 
@@ -26,7 +26,7 @@ function SuitGlyph({ suit }: { suit: Suit }) {
   );
 }
 
-/** Line icons, one per card title; also beside the Primary Setups titles (Kevin 2026-11-18; unlock, lever, target for the three smaller setups, Thierry 2026-11-30). */
+/** Line icons, one per card title; also beside the Primary Setups titles (Kevin 2026-11-18; lever and target for the two smaller setups, Thierry 2026-11-30; the padlock went with Value unlocks, the owner 2026-12-09). */
 export function Icon({ name, className = "pc-icon" }: { name: CardIcon; className?: string }) {
   const common = { viewBox: "0 0 48 48", fill: "none", stroke: "currentColor", strokeWidth: 1.6, strokeLinecap: "round", strokeLinejoin: "round" } as const;
   if (name === "small-caps")
@@ -53,13 +53,6 @@ export function Icon({ name, className = "pc-icon" }: { name: CardIcon; classNam
       <svg {...common} className={className} aria-hidden="true">
         <path d="M4 10c6 4 10 14 14 22 2 4 4 6 6 6s4-2 6-6c3-7 7-14 14-18M6 44h36" />
         <circle cx="24" cy="38" r="2.5" fill="currentColor" />
-      </svg>
-    );
-  if (name === "unlock")
-    return (
-      <svg {...common} className={className} aria-hidden="true">
-        <rect x="10" y="22" width="28" height="20" rx="2" />
-        <path d="M17 22v-8a7 7 0 0 1 13.5-2.6M24 30v5" />
       </svg>
     );
   if (name === "lever")

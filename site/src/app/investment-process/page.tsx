@@ -70,11 +70,6 @@ const CORE_SETUP = {
 
 const SETUPS: readonly { title: string; icon: CardIcon; body: string }[] = [
   {
-    title: "Value unlocks",
-    icon: "unlock",
-    body: "Companies with excess cash, non-core assets or a discount to the sum of their parts. A buyback, dividend, spin-off or sale can return that value to shareholders and close the gap.",
-  },
-  {
     title: "Low-beta quality",
     icon: "lever",
     body: "Steady, boring businesses can sometimes trade at a discount, especially in small caps where investors chase quicker returns. Adding moderate leverage to a durable, low-beta asset can beat the market with lower volatility.",
@@ -82,7 +77,7 @@ const SETUPS: readonly { title: string; icon: CardIcon; body: string }[] = [
   {
     title: "Special situations",
     icon: "target",
-    body: "Spin-offs, restructurings, mergers and index changes. Forced sellers and complex structures can set prices on mechanics, not fundamentals.",
+    body: "Spin-offs, restructurings, mergers and index changes. Forced sellers and complex structures can set prices on mechanics, which provides opportunities for assets to reprice on fundamentals.",
   },
 ];
 
