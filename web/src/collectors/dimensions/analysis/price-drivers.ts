@@ -34,7 +34,7 @@ export function driverLines(k: GoldKpiDriver, label: string): string {
     ...(own.length ? own : ["    none stored"]),
     `  Confidence: ${k.level}. ${k.reason ?? ""}`.trimEnd(),
     t
-      ? `  Tests: A) of ${t.changes} significant changes, the price made a significant unbiased move the expected way on ${t.followed} (the day of, else the week after), not on ${t.against}; B) it changed at an event of ${t.explained} of the ${t.moves} significant 1-week moves.`
+      ? `  Tests: A) of ${t.changes} significant changes, the price made a significant unbiased move the expected way on ${t.followed} (the day of, else the week after), not on ${t.against}${t.opposite != null ? ` (${t.opposite} of them a significant move the other way)` : ""}; B) it changed at an event of ${t.explained} of the ${t.moves} significant 1-week moves.`
       : "  Tests: not counted.",
   ].join("\n");
 }

@@ -57,7 +57,7 @@ export const ANNOUNCES_QUESTION = "event-announces@v1";
 /** Which periods' changes matter, and which event first disclosed each (the AI's assessment, never a threshold). */
 export const MOVES_QUESTION = "kpi-moves@v1";
 /** v6 (Kevin 2026-11-25, step B): the two tests on every significant unbiased move, no week verdict; strong | weak | noise. v7 (Thierry 2026-12-05): the day of the event counts first, the week after only when that day was quiet. */
-export const VERDICT_QUESTION = "kpi-verdict@v7";
+export const VERDICT_QUESTION = "kpi-verdict@v8";
 /** A KPI is read over the same 10 years as the events (Thierry 2026-11-26, `HISTORY_YEARS`). */
 export const KPI_HISTORY_YEARS = HISTORY_YEARS;
 /** The verdict's sentence cut to at most 15 words, same meaning (a meta-task on the finished text). v2: v1 echoed its own instruction once (Water Oasis, Hong Kong and Macau revenue). */
@@ -153,9 +153,9 @@ export const READ_SYSTEM = [
 export const VERDICT_SYSTEM = [
   "You give the confidence level of ONE hypothesis for a small-cap long/short analyst: « this Price Driver Candidate (a company KPI, a policy or a qualitative industry fact) is a Price Driver of this stock ».",
   "You read ONLY what you are given. The price is always read with its own market taken out (the unbiased move). An event's price reaction is read in two steps, as the analyst does: first THE DAY OF, the first trading day after the event came out (the next session when it came out after the close): a move that day at least twice the stock's usual 1-day move is significant and counts alone, whatever the following days did (they may have sold off for another reason). Only when that day was quiet, THE WEEK AFTER (up to 5 trading days from that day, cut short before another company event that itself moved the price): at least twice its usual move over as many days is significant, a late reaction of the market. Every significant unbiased move is a real move of the price: none is set aside as market or macro.",
-  "The table lists every event of 10 years (results release, news, filing): whether the candidate changed significantly then (a KPI: its change on the same period a year earlier, judged big enough to matter, at the event that first disclosed it; a policy, an industry fact or a competitor: the event carries a change of it), the unbiased price move on the day of and over the week after, and the result: confirms (the candidate changed and the price made a significant move on it the expected way), invalidates (it changed, the price made no significant move or went the other way), other cause (a significant move, the candidate did not change: never against it).",
-  "Then the two tests. A) each significant change of the candidate: did the price make a significant unbiased move on it (the day of, else the week after), the expected way? A big change the price ignored says the market does not trade on it. B) each significant 1-week move of the stock: did the candidate change at an event of that move? A candidate that explains several moves is worth more; moves it does not explain only mean other drivers exist, never against it.",
-  "level: decide it yourself, as the analyst would, never by counting. Weigh each moment: how big the change was, how clear the price move was, whether the event's title says another fact moved the price, how recent it is. A small cap's price is noisy: one contrary moment can be noise, a clean, large change the price ignored says much more. strong = the market clearly trades the stock on this candidate; weak = it does sometimes, or the evidence is thin; noise = it does not.",
+  "The table lists every event of 10 years (results release, news, filing): whether the candidate changed significantly then (a KPI: its change on the same period a year earlier, judged big enough to matter, at the event that first disclosed it; a policy, an industry fact or a competitor: the event carries a change of it), the unbiased price move on the day of and over the week after, and the result: confirms (the candidate changed and the price made a significant move on it the expected way), quiet (it changed, the price made no significant move), opposite (it changed, the price made a significant move the other way), other cause (a significant move, the candidate did not change: never against it).",
+  "Then the two tests. A) each significant change of the candidate: did the price make a significant unbiased move on it (the day of, else the week after), the expected way? A quiet moment and an opposite one are two different facts: an opposite move is evidence against the candidate; a quiet one often only means the change was already known or expected (a profit alert, a trading update or guidance weeks before, a trend the previous report showed), so read the events before it. B) each significant 1-week move of the stock: did the candidate change at an event of that move? A candidate that explains several moves is worth more; moves it does not explain only mean other drivers exist, never against it.",
+  "level: decide it yourself, as the analyst would, never by counting. Weigh each moment: how big the change was, how clear the price move was, whether the event's title says another fact moved the price, how recent it is. A small cap's price is noisy: one opposite moment can be noise. When the price made large, clear moves the expected way on a good share of the changes, the market trades on it, even when other changes passed quietly. strong = the market clearly trades the stock on this candidate; weak = it does sometimes, or the evidence is thin; noise = it does not.",
   "reason = ONE plain sentence, at most 15 words, a reader understands at once: how the stock reacts to this candidate. When some moments went against it, the same sentence says whether that is normal (another fact moved the price those days) or a real doubt. No dates, no list of figures, no labels.",
   "No em dash. JSON only, no prose, no code fence:",
   '{"level": "strong" | "weak" | "noise", "reason": string}',
@@ -290,6 +290,8 @@ export const kindWord = (e: Pick<GoldDriverEvent, "kind" | "scope">) => (e.kind 
 /** Did the price make a significant unbiased move on this event (the day of, else the week after)? A row stored before 2026-12 has no reaction of its own: its move says. */
 export const eventMoved = (e: Pick<GoldDriverEvent, "bar" | "moved" | "moveId">) => (e.bar != null ? e.moved != null : e.moveId !== null);
 const RESULT = { confirms: "confirms", invalidates: "invalidates", "other-cause": "other cause", nothing: "nothing moved" } as const;
+/** A changed candidate the price did not follow: it stayed quiet, or it made a significant move the other way. */
+const resultWord = (r: KpiEventRow) => (r.result === "invalidates" ? (r.priceMoved ? "opposite (the price made a significant move the other way)" : "quiet (the candidate changed, no significant move)") : RESULT[r.result]);
 
 /** The event table as the confidence reads it: one line per event, the candidate and the price measured, the result. */
 export function tableText(rows: KpiEventRow[], measure: KpiMeasure | null, periods: KpiPeriod[], bench: string): string {
@@ -311,7 +313,7 @@ export function tableText(rows: KpiEventRow[], measure: KpiMeasure | null, perio
         r.bar == null
           ? `price ${week}, ${r.priceMoved ? "a significant unbiased move" : "no significant move"}`
           : `price on the day of (${r.bar}) ${signedPct(r.dayReaction ?? null)} beyond the ${bench}${times(r.dayZ, "1-day")}${r.basis === "day" ? ", a significant move: the day counts alone" : `, a quiet day; the week after ${week}, ${r.basis === "week" ? "a significant late move" : "no significant move"}`}`;
-      return `${r.day} ${KIND[r.kind]}: ${r.title.replace(/\s+/g, " ")}. ${kpi}; ${price}. Result: ${RESULT[r.result]}.`;
+      return `${r.day} ${KIND[r.kind]}: ${r.title.replace(/\s+/g, " ")}. ${kpi}; ${price}. Result: ${resultWord(r)}.`;
     })
     .join("\n");
 }
@@ -325,7 +327,7 @@ export function testsText(tests: DriverTests, rows: KpiEventRow[], moves: (Judge
     return `- ${m.startDay} to ${m.endDay}: ${signedPct(m.abnormal)} beyond the ${m.bench} (${Math.abs(m.z).toFixed(1)}x its usual move). Candidate changed at one of its events: ${r ? `yes, ${r.day} ${r.title.replace(/\s+/g, " ")}` : "no"}.`;
   });
   return [
-    `A) ${tests.changes} significant changes of the candidate: the price made a significant unbiased move on it the expected way (the day of, else the week after) ${tests.followed} times, it did not or went against it ${tests.against} times.`,
+    `A) ${tests.changes} significant changes of the candidate: the price made a significant unbiased move on it the expected way (the day of, else the week after) ${tests.followed} times, it stayed quiet ${tests.against - (tests.opposite ?? 0)} times, it made a significant move the other way ${tests.opposite ?? 0} times.`,
     `B) ${tests.moves} significant unbiased 1-week moves: the candidate changed at an event of ${tests.explained} of them.`,
     ...moveLines,
   ].join("\n");
