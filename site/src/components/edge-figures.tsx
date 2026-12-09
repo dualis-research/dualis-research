@@ -7,7 +7,8 @@ import { EdgeReveal } from "./edge-reveal";
  * the final shape, which a visitor asking for reduced motion sees at once. Shapes only, no data, indigo palette.
  * Dispersion: a small dark dense circle grows, then stops; a paler striped ring grows out of it, then a light grey
  * dotted one out of that; the dots show on the outer ring only (ring 2 is opaque over them, its stripes on white). Asymmetry: from nothing, the dense upside above the axis and the pale, shallower downside
- * below it grow together. Research web: a hub, then ring after ring of nodes joining the nodes inside them.
+ * below it grow together. Research web: a hub, then ring after ring of nodes joining the nodes inside them, then the hollow nodes collapse into the
+ * filled ones (`NetworkFigure`).
  */
 export function DispersionFigure() {
   return (
@@ -52,24 +53,60 @@ export function AsymmetryFigure() {
 
 /** Each ring of the web appears this long after the one inside it. */
 const RING_STEP = 0.55;
+/** Seconds after the play starts when the misunderstood system collapses: the web is built by ~2.2 s and holds until then. */
+const COLLAPSE_AT = 3.6;
 const delay = (ring: number) => ({ "--d": `${(ring * RING_STEP).toFixed(2)}s` }) as CSSProperties;
+const isTrue = (i: number) => WEB_TRUE.includes(i);
 
+/** The filled node a hollow one falls toward as the web collapses: the nearest one. */
+export function fallTarget(i: number): number {
+  const [, x, y] = WEB_NODES[i];
+  let best = WEB_TRUE[0];
+  for (const t of WEB_TRUE) {
+    const [, tx, ty] = WEB_NODES[t];
+    const [, bx, by] = WEB_NODES[best];
+    if ((tx - x) ** 2 + (ty - y) ** 2 < (bx - x) ** 2 + (by - y) ** 2) best = t;
+  }
+  return best;
+}
+
+/**
+ * The research web (the owner, 2026-12-09): the filled indigo nodes are the true system, the hollow white ones the
+ * misunderstood system the market built around it. The web builds ring by ring, holds, then the hollow nodes fall into
+ * their nearest filled node and every line touching them fades, leaving the filled nodes joined by their own lines. The
+ * SVG as written is that collapsed web (reduced motion); the build and the collapse live in CSS.
+ */
 export function NetworkFigure() {
   return (
     <EdgeReveal>
-      <svg className="edge-figure ef-network" viewBox="0 0 540 260" role="img" aria-label="A web of connected nodes spreading out from one hub">
+      <svg className="edge-figure ef-network" viewBox="0 0 540 260" role="img" aria-label="A web of connected nodes; the hollow nodes around it collapse, leaving the filled nodes joined to each other">
         {WEB_EDGES.map(([a, b]) => {
           const [ra, xa, ya] = WEB_NODES[a];
           const [rb, xb, yb] = WEB_NODES[b];
-          return <line key={`${a}-${b}`} className="ef-edge" style={delay(Math.max(ra, rb) - 0.6)} x1={xa} y1={ya} x2={xb} y2={yb} pathLength={1} />;
+          const kind = isTrue(a) && isTrue(b) ? "true" : "false";
+          const style = { ...delay(Math.max(ra, rb) - 0.6), "--c": `${COLLAPSE_AT}s` } as CSSProperties;
+          return <line key={`${a}-${b}`} className={`ef-edge ef-edge-${kind}`} style={style} x1={xa} y1={ya} x2={xb} y2={yb} pathLength={1} />;
         })}
-        {WEB_NODES.map(([ring, x, y], i) => (
-          <circle key={i} className={`ef-node ef-node-${ring}`} style={delay(ring)} cx={x} cy={y} r={[9, 6.5, 5, 4][ring]} />
-        ))}
+        {WEB_NODES.map(([ring, x, y], i) => {
+          if (isTrue(i)) return null;
+          const [, tx, ty] = WEB_NODES[fallTarget(i)];
+          const fall = { "--dx": `${tx - x}px`, "--dy": `${ty - y}px`, "--c": `${(COLLAPSE_AT + 0.2 + (3 - ring) * 0.08).toFixed(2)}s` } as CSSProperties;
+          return (
+            <g key={i} className="ef-fall" style={fall}>
+              <circle className="ef-node ef-node-false" style={delay(ring)} cx={x} cy={y} r={RADIUS[ring]} />
+            </g>
+          );
+        })}
+        {WEB_TRUE.map((i) => {
+          const [ring, x, y] = WEB_NODES[i];
+          return <circle key={i} className="ef-node" style={delay(ring)} cx={x} cy={y} r={ring === 3 ? 4.6 : RADIUS[ring]} />;
+        })}
       </svg>
     </EdgeReveal>
   );
 }
+
+const RADIUS = [9, 6.5, 5, 4];
 
 /** The web's nodes: ring (0 = the hub) and position; drawn on ellipses around the hub, outer rings wider. */
 export const WEB_NODES: readonly (readonly [ring: number, x: number, y: number])[] = [
@@ -99,6 +136,11 @@ export const WEB_NODES: readonly (readonly [ring: number, x: number, y: number])
   [3, 74, 67],
   [3, 173, 23],
 ];
+/**
+ * The true system: the filled nodes, spread from the hub to the figure's edges, connected among themselves by
+ * WEB_EDGES alone (a test checks). Every other node is hollow and collapses.
+ */
+export const WEB_TRUE: readonly number[] = [0, 2, 4, 7, 9, 11, 12, 16, 19, 21, 24];
 /** Pairs of node indexes; the line belongs to the ring of its outer node. */
 export const WEB_EDGES: readonly (readonly [number, number])[] = [
   [0, 1],
@@ -118,6 +160,7 @@ export const WEB_EDGES: readonly (readonly [number, number])[] = [
   [4, 10],
   [4, 11],
   [4, 12],
+  [4, 19],
   [5, 10],
   [5, 11],
   [5, 12],
@@ -126,6 +169,7 @@ export const WEB_EDGES: readonly (readonly [number, number])[] = [
   [6, 14],
   [6, 15],
   [7, 8],
+  [7, 9],
   [7, 15],
   [7, 16],
   [7, 17],

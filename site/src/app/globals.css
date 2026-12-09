@@ -1832,10 +1832,22 @@ h2 + .lead,
 .ef-node {
   fill: var(--brand);
 }
-.ef-node-3 {
+.ef-node-false {
   fill: #fff;
   stroke: var(--brand);
   stroke-width: 1.5;
+}
+/* Research web, final shape (the owner 2026-12-09): the hollow nodes and their lines are gone, the true web is firmer. */
+.ef-fall {
+  transform-box: fill-box;
+  transform-origin: center;
+  opacity: 0;
+}
+.ef-edge-false {
+  opacity: 0;
+}
+.ef-edge-true {
+  stroke-opacity: 0.6;
 }
 @media (prefers-reduced-motion: no-preference) {
   /* Waiting to be seen: the start of each animation. */
@@ -1874,6 +1886,21 @@ h2 + .lead,
   [data-reveal="in"] .ef-edge {
     stroke-dasharray: 1;
     animation: ef-edge 0.6s ease-out var(--d) both;
+  }
+  /* Then the collapse: the lines touching a hollow node fade, each hollow node falls into its nearest filled one, the
+     filled nodes' own lines firm up. Before it the backwards fill keeps everything as built. */
+  [data-reveal="in"] .ef-edge-false {
+    animation:
+      ef-edge 0.6s ease-out var(--d) both,
+      ef-fade 0.6s ease-in var(--c) both;
+  }
+  [data-reveal="in"] .ef-edge-true {
+    animation:
+      ef-edge 0.6s ease-out var(--d) both,
+      ef-firm 1s ease-out calc(var(--c) + 0.2s) both;
+  }
+  [data-reveal="in"] .ef-fall {
+    animation: ef-fall 1.1s cubic-bezier(0.55, 0, 0.8, 0.4) var(--c) both;
   }
 }
 @keyframes ef-core {
@@ -1927,6 +1954,35 @@ h2 + .lead,
   to {
     opacity: 1;
     transform: scale(1);
+  }
+}
+@keyframes ef-fade {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+@keyframes ef-firm {
+  from {
+    stroke-opacity: 0.34;
+  }
+  to {
+    stroke-opacity: 0.6;
+  }
+}
+@keyframes ef-fall {
+  from {
+    opacity: 1;
+    transform: translate(0, 0) scale(1);
+  }
+  70% {
+    opacity: 0.8;
+  }
+  to {
+    opacity: 0;
+    transform: translate(var(--dx), var(--dy)) scale(0.2);
   }
 }
 @keyframes ef-edge {
