@@ -1,0 +1,9 @@
+[Unit]
+Description=Dualis daily collect (07:00 Astana): analysis, Growth brief, morning email
+
+[Timer]
+OnCalendar=*-*-* 02:00:00 UTC
+Persistent=false
+
+[Install]
+WantedBy=timers.target

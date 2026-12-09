@@ -39,6 +39,22 @@ jobs:
       DRAFT_DISPATCH_TOKEN: ${{ secrets.DRAFT_DISPATCH_TOKEN }}
       # Seals the Claude connector's OAuth codes and tokens (web/src/connector/oauth.ts).
       MCP_OAUTH_KEY: ${{ secrets.MCP_OAUTH_KEY }}
+      # The collector runs on the same server (web/deploy/collector/README.md): its secrets travel with the build as
+      # collector.env. The Claude login made on the server itself (claude.env there) wins over CLAUDE_OAUTH_TOKEN.
+      FMP_API_KEY: ${{ secrets.FMP_API_KEY }}
+      FINNHUB_API_KEY: ${{ secrets.FINNHUB_API_KEY }}
+      EDINET_API_KEY: ${{ secrets.EDINET_API_KEY }}
+      DART_API_KEY: ${{ secrets.DART_API_KEY }}
+      COMPANIES_HOUSE_API_KEY: ${{ secrets.COMPANIES_HOUSE_API_KEY }}
+      CLAUDE_OAUTH_TOKEN: ${{ secrets.CLAUDE_OAUTH_TOKEN }}
+      WHATSAPP_ALLOWLIST: ${{ secrets.WHATSAPP_ALLOWLIST }}
+      MAIL_TOKEN: ${{ secrets.MAIL_TOKEN }}
+      MAIL_RECIPIENTS: ${{ secrets.MAIL_RECIPIENTS }}
+      X_CLIENT_ID: ${{ secrets.X_CLIENT_ID }}
+      X_CLIENT_SECRET: ${{ secrets.X_CLIENT_SECRET }}
+      X_TOKEN_KEY: ${{ secrets.X_TOKEN_KEY }}
+      X_REFRESH_TOKEN_SIRENSMALLCAPS: ${{ secrets.X_REFRESH_TOKEN_SIRENSMALLCAPS }}
+      X_REFRESH_TOKEN_NARRATIVEGAP: ${{ secrets.X_REFRESH_TOKEN_NARRATIVEGAP }}
     steps:
       - name: Required secrets are set
         working-directory: .
@@ -86,6 +102,22 @@ jobs:
             if [ -n "$DRAFT_DISPATCH_TOKEN" ]; then printf 'DRAFT_DISPATCH_TOKEN=%s\n' "$DRAFT_DISPATCH_TOKEN"; fi
             if [ -n "$BELL_TOKEN" ]; then printf 'BELL_TOKEN=%s\n' "$BELL_TOKEN"; fi
           } > "$out/console.env"
+          # The collector's secrets, one KEY=value per line (docker --env-file): a JSON secret is written on one line.
+          LOCAL_DB="$local_db" python3 - "$out/collector.env" <<'PY'
+          import json, os, sys
+          names = "FMP_API_KEY FINNHUB_API_KEY EDINET_API_KEY DART_API_KEY COMPANIES_HOUSE_API_KEY CLAUDE_OAUTH_TOKEN WHATSAPP_ALLOWLIST BELL_TOKEN AZURE_CLIENT_ID AZURE_TENANT_ID ONEDRIVE_TOKEN_KEY MAIL_TOKEN MAIL_RECIPIENTS X_CLIENT_ID X_CLIENT_SECRET X_TOKEN_KEY X_REFRESH_TOKEN_SIRENSMALLCAPS X_REFRESH_TOKEN_NARRATIVEGAP".split()
+          lines = [f"DATABASE_URL={os.environ['LOCAL_DB']}", f"DATABASE_URL_UNPOOLED={os.environ['LOCAL_DB']}"]
+          for n in names:
+              v = os.environ.get(n, "").strip()
+              if not v:
+                  continue
+              if v[0] in "[{":
+                  v = json.dumps(json.loads(v), separators=(",", ":"))
+              if "\n" in v:
+                  sys.exit(f"{n} holds a line break: cannot go in an env file")
+              lines.append(f"{n}={v}")
+          open(sys.argv[1], "w").write("\n".join(lines) + "\n")
+          PY
           printf '%s\n' "$CONSOLE_DEPLOY_KEY" > "$RUNNER_TEMP/console_key"
           printf '%s\n' "$CONSOLE_DEPLOY_KNOWN_HOSTS" > "$RUNNER_TEMP/console_known_hosts"
           tar czf "$RUNNER_TEMP/console.tgz" -C "$out" .

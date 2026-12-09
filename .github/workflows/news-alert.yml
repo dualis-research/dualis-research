@@ -25,6 +25,8 @@ permissions:
 
 jobs:
   alert:
+    # The server's timer owns the schedule once COLLECT_ON_SERVER = true (web/deploy/collector/README.md).
+    if: ${{ !(vars.COLLECT_ON_SERVER == 'true' && github.event.inputs.trigger == 'schedule') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     defaults:

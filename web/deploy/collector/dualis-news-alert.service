@@ -1,0 +1,9 @@
+[Unit]
+Description=Dualis critical news check, every 6 hours
+After=docker.service
+
+[Service]
+Type=oneshot
+User=deploy
+ExecStart=/usr/local/bin/dualis-collect news,filings,translate,news-alert schedule news-alert
+TimeoutStartSec=6h

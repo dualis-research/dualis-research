@@ -1,0 +1,34 @@
+# The collector on the Dualis server
+
+The analysis (`pnpm collect`) runs on Thierry's own server (the Hetzner machine that already holds the database and
+the console), on HIS Claude subscription, started by the server's own clock. Nothing goes through Kevin's laptop,
+GitHub Actions' schedule or Kevin's Claude account.
+
+| Piece | Where | What it does |
+|---|---|---|
+| `dualis-collector` image | `Dockerfile` here, built on the server in `/srv/collector/build` | Node 24, pnpm, Chrome, ffmpeg |
+| `dualis-collect <dimensions> [schedule\|manual] [lock]` | `/usr/local/bin` | pulls `main`, installs, runs the dimensions; one run per lock at a time |
+| `collector.env` | `/srv/console/current/collector.env`, written by every console deploy (`deploy.yml`) | the data keys, mail, WhatsApp, X secrets; the database on `127.0.0.1` |
+| `claude.env` | `/srv/collector/claude.env`, made by `dualis-claude-login`, server only | the Claude subscription login; wins over the token in `collector.env` |
+| timers | `/etc/systemd/system/dualis-*.timer` | 02:00 UTC `all,daily-email`; 00/06/12/18:40 UTC critical news; hourly 03:10-16:10 UTC X posting |
+
+## Sign in to a Claude subscription (once per account)
+
+On the server: `dualis-claude-login`. It prints a link; the account's owner opens it, signs in to Claude, and pastes
+the code shown back into the terminal. The token is saved on the server only.
+
+## Switch the schedule to the server
+
+1. `systemctl enable --now dualis-collect.timer dualis-news-alert.timer dualis-x-publish.timer`
+2. `gh variable set COLLECT_ON_SERVER -b true -R dualis-research/dualis-research`: the scheduled starts dualis-cron still
+   sends to `collect.yml`, `news-alert.yml` and `x-publish.yml` then do nothing (two X posters would rotate one token).
+
+Back to GitHub: disable the timers, delete the variable.
+
+## By hand
+
+`sudo -u deploy dualis-collect core` (or `COLLECT_ONLY=1161.HK sudo -u deploy --preserve-env=COLLECT_ONLY dualis-collect kpi-drivers,analysis`).
+Logs: `journalctl -u dualis-collect -n 200`. Run health: the console's Data page, as before.
+
+A change to a file of this folder is copied to the server by hand (`scp`, then `docker build -t dualis-collector /srv/collector/build`
+for the Dockerfile, `systemctl daemon-reload` for a unit): the deploy key can only ship the console.

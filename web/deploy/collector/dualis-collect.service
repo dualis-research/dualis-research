@@ -1,0 +1,9 @@
+[Unit]
+Description=Dualis daily collect (07:00 Astana): analysis, Growth brief, morning email
+After=docker.service
+
+[Service]
+Type=oneshot
+User=deploy
+ExecStart=/usr/local/bin/dualis-collect all,daily-email schedule collect
+TimeoutStartSec=6h

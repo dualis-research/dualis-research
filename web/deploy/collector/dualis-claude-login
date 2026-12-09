@@ -1,0 +1,15 @@
+#!/bin/bash
+# Signs the collector in to a Claude subscription, ON this server: prints a link, its owner opens it, signs in and
+# pastes the code back here. The long-lived token lands in /srv/collector/claude.env (never in git or GitHub) and is
+# what every collect run uses from then on.
+set -euo pipefail
+root=/srv/collector
+out=$(mktemp)
+trap 'rm -f "$out"' EXIT
+docker run --rm -it -v "$root/home:/home/node" dualis-collector sh -c "npx -y @anthropic-ai/claude-code setup-token" | tee "$out"
+token=$(grep -ao 'sk-ant-oat[A-Za-z0-9_-]*' "$out" | tail -1)
+[ -n "$token" ] || { echo "no token printed, nothing saved"; exit 1; }
+umask 077
+printf 'CLAUDE_OAUTH_TOKEN=%s\n' "$token" > "$root/claude.env"
+chown deploy:deploy "$root/claude.env"
+echo "saved: the collector now runs on this Claude subscription"
