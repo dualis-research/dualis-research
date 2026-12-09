@@ -71,9 +71,11 @@ describe("step B, the code half: when a candidate changed, each event crossed wi
     ]);
     // KPI down => price up: the same down week invalidates it.
     expect(eventRows([ev("A", "release", "2025-05-28", "M-down")], periods, "down", moves)[0].result).toBe("invalidates");
+    // That one is a significant move the OTHER way, counted apart from a change the price left quiet (Thierry 2026-12-05: net income read weak).
+    expect(driverTests(eventRows([ev("A", "release", "2025-05-28", "M-down")], periods, "down", moves), moves)).toMatchObject({ changes: 1, followed: 0, against: 1, opposite: 1 });
     // A significant unbiased move IS the price moving: no fundamental / market / unknown verdict filters it (rejected, Kevin 2026-11-25).
     expect(rows[0]).not.toHaveProperty("week");
-    expect(driverTests(rows, moves)).toEqual({ changes: 2, followed: 1, against: 1, moves: 1, explained: 1, explainedMoveIds: ["M-down"] });
+    expect(driverTests(rows, moves)).toEqual({ changes: 2, followed: 1, against: 1, opposite: 0, moves: 1, explained: 1, explainedMoveIds: ["M-down"] });
   });
 
   it("reads a figure the company renamed over the years as ONE series (Thierry 2026-12-05: services revenue showed 5 half years of 20)", () => {
@@ -268,7 +270,7 @@ describe("steps A and B end to end on the stored events and moves", () => {
     // A candidate deduced from the industry news alone.
     expect(ks[1].foundIn).toEqual([industry.id]);
     // The two tests, counted by code: the margin drop came with the one move, the store count never changed.
-    expect(ks[0].tests).toEqual({ changes: 1, followed: 1, against: 0, moves: 1, explained: 1, explainedMoveIds: [move.id] });
+    expect(ks[0].tests).toEqual({ changes: 1, followed: 1, against: 0, opposite: 0, moves: 1, explained: 1, explainedMoveIds: [move.id] });
     expect(ks[0]).toMatchObject({ direction: "down" });
     expect(ks[1].tests).toMatchObject({ changes: 0, moves: 1, explained: 0 });
     // A policy changes at the events the AI names (an unknown label dropped), crossed with the price like a KPI.

@@ -892,6 +892,8 @@ export type DriverTests = {
   changes: number;
   followed: number;
   against: number;
+  /** Of `against`: the price made a significant move the OTHER way (the rest made no significant move). Absent on rows stored before 2026-12-09. */
+  opposite?: number;
   /** B) significant unbiased 1-week moves of the window, and those on whose first day the candidate changed. */
   moves: number;
   explained: number;

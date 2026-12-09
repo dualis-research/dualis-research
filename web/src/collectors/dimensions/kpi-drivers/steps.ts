@@ -209,6 +209,7 @@ export function driverTests(rows: KpiEventRow[], moves: JudgedMove[]): DriverTes
     changes: changed.length,
     followed: changed.filter((r) => r.result === "confirms").length,
     against: changed.filter((r) => r.result === "invalidates").length,
+    opposite: changed.filter((r) => r.result === "invalidates" && r.priceMoved).length,
     moves: moves.length,
     explained: explained.length,
     explainedMoveIds: explained,
