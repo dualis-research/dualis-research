@@ -71,7 +71,7 @@ describe("cover photos chosen by the owner (lib/covers.ts)", () => {
       expect(photo.credit).toMatch(/^Photo: .+, /);
     }
     expect(COVERS["2410d5eb-4f53-47a5-8b80-ab2e390b77cc"]).toEqual({
-      url: "https://upload.wikimedia.org/wikipedia/commons/thumb/2/25/Ai_Alem_museum.jpg/2048px-Ai_Alem_museum.jpg",
+      url: "https://upload.wikimedia.org/wikipedia/commons/thumb/2/25/Ai_Alem_museum.jpg/1920px-Ai_Alem_museum.jpg",
       credit: "Photo: Dauren Nabijan, CC0",
       link: "https://commons.wikimedia.org/wiki/File:Ai_Alem_museum.jpg",
     });

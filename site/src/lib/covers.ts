@@ -10,7 +10,7 @@ import type { Publication } from "./queries";
 export const COVERS: Record<string, NonNullable<Publication["photo"]>> = {
   // « Cheap Market, Big Build-Out » (Industry/Thematic Primer, 2026-12-08)
   "2410d5eb-4f53-47a5-8b80-ab2e390b77cc": {
-    url: "https://upload.wikimedia.org/wikipedia/commons/thumb/2/25/Ai_Alem_museum.jpg/2048px-Ai_Alem_museum.jpg",
+    url: "https://upload.wikimedia.org/wikipedia/commons/thumb/2/25/Ai_Alem_museum.jpg/1920px-Ai_Alem_museum.jpg",
     credit: "Photo: Dauren Nabijan, CC0",
     link: "https://commons.wikimedia.org/wiki/File:Ai_Alem_museum.jpg",
   },
