@@ -1735,7 +1735,7 @@ h2 + .lead,
   background: #fff;
 }
 
-/* Investment Process: Inflections full width, three smaller setups under it (Thierry 2026-11-30), then dispersion, asymmetry and the research web, text left and its figure right. */
+/* Investment Process: Inflections full width, two smaller setups under it, half the width each (Thierry 2026-11-30; Value unlocks removed, the owner 2026-12-09), then dispersion, asymmetry and the research web, text left and its figure right. */
 .setup-core,
 .setups article {
   border: 1px solid var(--rule);
@@ -1748,7 +1748,7 @@ h2 + .lead,
 .setups {
   margin-top: 28px;
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(2, 1fr);
   gap: 28px;
 }
 .setups article {
