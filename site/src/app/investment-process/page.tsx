@@ -63,8 +63,8 @@ const CORE_SETUP = {
   icon: "inflection",
   lead: "The core setup we look for.",
   body: [
-    "Consensus often extrapolates a recent trend linearly, which can lead to turning points in the fundamentals getting mispriced in both directions. Businesses priced for permanent decline can re-rate sharply on structural improvement. Stocks priced on a growth story can de-rate hard if growth slows.",
-    "Operating inflections, technological inflections, policy driven inflections, can all drive incremental buyers/sellers as narratives evolve. At the tails, narrative and fundamentals reinforce each other, so outcomes are more lopsided than consensus models assume, which can lead to higher alpha generation.",
+    "Consensus often extrapolates a recent trend linearly, which can lead to turning points where the fundamentals get mispriced. Businesses priced for secular decline can re-rate sharply on structural improvement. Stocks priced on an aggressive growth story can de-rate sharply if growth slows.",
+    "Operating inflections, technological inflections, and policy driven inflections can all drive incremental buyers/sellers as narratives evolve. At the tails, narratives and fundamentals reinforce each other, so outcomes are often more lopsided than consensus models assume, which can lead to higher alpha generation.",
   ],
 } as const;
 
@@ -157,7 +157,7 @@ export default function InvestmentProcess() {
             <DispersionFigure />
             <p>We look for asymmetric bets where the upside is skewed in our favor relative to the potential downside of our trades.</p>
             <AsymmetryFigure />
-            <p>Our research focuses on the key drivers of businesses. We have developed proprietary tools that help us identify inflections across a wide range of businesses in different geographies.</p>
+            <p>Our research focuses on understanding how businesses and systems are misunderstood by the market. When incremental information is released that refutes this misunderstanding, the existing paradigm collapses and the asset is repriced according to a new understanding.</p>
             <NetworkFigure />
           </div>
         </div>

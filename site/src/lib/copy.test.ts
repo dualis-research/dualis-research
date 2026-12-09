@@ -122,6 +122,25 @@ describe("site copy and colours", () => {
     expect(css.replace(motion, "")).not.toMatch(/\[data-reveal="(idle|in)"\]/);
   });
 
+  // The owner 2026-12-09: the third edge line in his words, and the research web collapses to its true system.
+  it("carries the research web's collapse of 2026-12-09", () => {
+    const text = (end: string) => files.find((f) => f.path.endsWith(end))?.text ?? "";
+    const page = text(join("app", "investment-process", "page.tsx"));
+    expect(page).toContain(
+      "<p>Our research focuses on understanding how businesses and systems are misunderstood by the market. When incremental information is released that refutes this misunderstanding, the existing paradigm collapses and the asset is repriced according to a new understanding.</p>",
+    );
+    expect(page).not.toMatch(/key drivers of businesses|proprietary tools/);
+    // The Inflections panel's two paragraphs, his words of the same day.
+    expect(page).toContain('lead: "The core setup we look for."');
+    expect(page).toContain('"Consensus often extrapolates a recent trend linearly, which can lead to turning points where the fundamentals get mispriced. Businesses priced for secular decline can re-rate sharply on structural improvement. Stocks priced on an aggressive growth story can de-rate sharply if growth slows."');
+    expect(page).toContain('"Operating inflections, technological inflections, and policy driven inflections can all drive incremental buyers/sellers as narratives evolve. At the tails, narratives and fundamentals reinforce each other, so outcomes are often more lopsided than consensus models assume, which can lead to higher alpha generation."');
+    expect(page).not.toMatch(/permanent decline|de-rate hard/);
+    const css = text(join("app", "globals.css"));
+    for (const k of ["ef-fade", "ef-fall", "ef-firm"]) expect(css).toContain(`@keyframes ${k}`);
+    expect(css).toMatch(/\.ef-fall \{[^}]*opacity: 0;/);
+    expect(css).toMatch(/\.ef-edge-false \{\s*opacity: 0;/);
+  });
+
   // Thierry 2026-11-30: on a phone or tablet the carousel's hidden side cards stay in place, never pushed aside where
   // they made the page wider than the screen.
   it("keeps the carousel's hidden cards inside a small screen", () => {
