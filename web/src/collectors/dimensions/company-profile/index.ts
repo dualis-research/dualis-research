@@ -9,7 +9,7 @@ import { PROFILE_SOURCES } from "./sources";
 
 /**
  * Worked example of a dimension, end to end:
- * fetch (FMP, Finnhub, Nasdaq, TMX, ASX, DART, Companies House, Wikidata, Wikipedia, FMP logos, Yahoo) -> bronze.fetches -> silver.facts (multi-source provenance) -> gold.company_profiles.
+ * fetch (FMP, Finnhub, Nasdaq, TMX, ASX, DART, Companies House, Yahoo company profile, Wikidata, Wikipedia, FMP logos, Yahoo) -> bronze.fetches -> silver.facts (multi-source provenance) -> gold.company_profiles.
  */
 export const companyProfile: Dimension = {
   name: PROFILE_DIMENSION,

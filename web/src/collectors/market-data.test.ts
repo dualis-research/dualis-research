@@ -237,6 +237,30 @@ describe("company-profile new sources", () => {
   });
 });
 
+describe("company-profile: Yahoo's company profile", () => {
+  it("says what the business does when no registry or vendor does, and outranks the encyclopedia's industry", async () => {
+    const withProfile = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = new URL(String(input));
+      if (url.host === "fc.yahoo.com") return new Response("", { status: 404, headers: { "set-cookie": "A3=x; Path=/" } });
+      if (url.pathname === "/v1/test/getcrumb") return new Response("crumb1", { status: 200 });
+      if (url.pathname.includes("/quoteSummary/")) {
+        if (!url.pathname.endsWith("/1161.HK")) return json({ quoteSummary: { result: null, error: { code: "Not Found" } } }, 404);
+        return json({ quoteSummary: { result: [{ assetProfile: { longBusinessSummary: "Water Oasis Group Limited operates beauty service centers in Hong Kong, Macau and China.", sector: "Consumer Cyclical", industry: "Personal Services", country: "Hong Kong", fullTimeEmployees: 853 } }] } });
+      }
+      if (url.host === "query.wikidata.org") return json({ results: { bindings: [{ item: { value: "http://www.wikidata.org/entity/Q1" }, itemLabel: { value: "Water Oasis" }, ticker: { value: "1161" }, industryLabel: { value: "Retail" } }] } });
+      return fake(input, init);
+    }) as typeof fetch;
+    await runDimension(db, companyProfile, { trigger: "test", ctx: { env, fetch: withProfile } });
+    const [oasis] = await db.select().from(gold.companyProfiles).where(eq(gold.companyProfiles.symbol, "1161.HK"));
+    expect(oasis.description).toContain("beauty service centers");
+    expect(oasis).toMatchObject({ sector: "Consumer Cyclical", industry: "Personal Services", country: "Hong Kong", employees: 853 });
+    expect(oasis.provenance.description.sources).toEqual(["yahoo-profile"]);
+    // A ticker Yahoo holds no profile for keeps an empty description: a failed fetch, never an invented text.
+    const [worldex] = await db.select().from(gold.companyProfiles).where(eq(gold.companyProfiles.symbol, "101160.KQ"));
+    expect(worldex?.description ?? null).toBeNull();
+  });
+});
+
 describe("softenCaps", () => {
   it("turns an all-capitals register name into title case and leaves mixed case alone", async () => {
     const { softenCaps } = await import("./dimensions/company-profile/sources");
