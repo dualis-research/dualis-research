@@ -20,6 +20,7 @@ export const PROFILE_PRIORITY = [
   "nasdaq",
   "fmp",
   "finnhub",
+  "yahoo-profile",
   "wikidata",
   "wikipedia",
   "fmp-logo",
