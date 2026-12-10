@@ -247,6 +247,13 @@ describe("company-profile: Yahoo's company profile", () => {
         if (!url.pathname.endsWith("/1161.HK")) return json({ quoteSummary: { result: null, error: { code: "Not Found" } } }, 404);
         return json({ quoteSummary: { result: [{ assetProfile: { longBusinessSummary: "Water Oasis Group Limited operates beauty service centers in Hong Kong, Macau and China.", sector: "Consumer Cyclical", industry: "Personal Services", country: "Hong Kong", fullTimeEmployees: 853 } }] } });
       }
+      if (url.host === "navercomp.wisereport.co.kr") {
+        if (url.searchParams.get("cmp_cd") !== "101160") return new Response("<html><div class=\"cmp_comment\"><ul></ul></div></html>", { status: 200 });
+        return new Response(
+          '<dt class="line-left">WICS : 반도체와반도체장비</dt><p>[기준:2026.12.02]</p><div class="cmp_comment"><ul class="dot_cmp">\n<li class="dot_cmp" data-cd="101160">동사는 반도체 에칭공정에 사용되는 실리콘 부품을 제조 및 판매하고 있음.</li>\n<li class="dot_cmp">2008년 코스닥시장에 상장하였음.</li></ul></div>',
+          { status: 200 },
+        );
+      }
       if (url.host === "query.wikidata.org") return json({ results: { bindings: [{ item: { value: "http://www.wikidata.org/entity/Q1" }, itemLabel: { value: "Water Oasis" }, ticker: { value: "1161" }, industryLabel: { value: "Retail" } }] } });
       return fake(input, init);
     }) as typeof fetch;
@@ -255,9 +262,11 @@ describe("company-profile: Yahoo's company profile", () => {
     expect(oasis.description).toContain("beauty service centers");
     expect(oasis).toMatchObject({ sector: "Consumer Cyclical", industry: "Personal Services", country: "Hong Kong", employees: 853 });
     expect(oasis.provenance.description.sources).toEqual(["yahoo-profile"]);
-    // A ticker Yahoo holds no profile for keeps an empty description: a failed fetch, never an invented text.
+    // A Korean ticker Yahoo holds no profile for takes FnGuide's overview (WiseReport), in Korean, with its WICS industry.
     const [worldex] = await db.select().from(gold.companyProfiles).where(eq(gold.companyProfiles.symbol, "101160.KQ"));
-    expect(worldex?.description ?? null).toBeNull();
+    expect(worldex.description).toBe("동사는 반도체 에칭공정에 사용되는 실리콘 부품을 제조 및 판매하고 있음. 2008년 코스닥시장에 상장하였음.");
+    expect(worldex.industry).toBe("반도체와반도체장비");
+    expect(worldex.provenance.description.sources).toEqual(["wisereport"]);
   });
 });
 

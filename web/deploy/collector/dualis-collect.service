@@ -5,5 +5,8 @@ After=docker.service
 [Service]
 Type=oneshot
 User=deploy
-ExecStart=/usr/local/bin/dualis-collect all,daily-email schedule collect
+# The morning email first, on its own lock: a backlog in the analysis chain can use up the Claude subscription's 5-hour
+# limit in minutes, and the email (which ran last) then left hours late. "-" = the analysis runs even if the email fails.
+ExecStart=-/usr/local/bin/dualis-collect news,filings,translate,daily-email schedule email
+ExecStart=/usr/local/bin/dualis-collect all schedule collect
 TimeoutStartSec=6h

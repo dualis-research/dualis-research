@@ -11,7 +11,7 @@ GitHub Actions' schedule or Kevin's Claude account.
 | `collector.env` | `/srv/console/current/collector.env`, written by every console deploy (`deploy.yml`) | the data keys, mail, WhatsApp, X secrets; the database on `127.0.0.1` |
 | `claude.env` | `/srv/collector/claude.env`, made by `dualis-claude-login`, server only | the Claude subscription login; wins over the token in `collector.env` |
 | `dualis-collect-retry` (+ `dualis-limit-reset`) | `/usr/local/bin` | every 5 min: a run the Claude limit stopped starts again 2 min after the reset Claude announced (3 retries at most) |
-| timers | `/etc/systemd/system/dualis-*.timer` | 02:00 UTC `all,daily-email`; 00/06/12/18:40 UTC critical news; hourly 03:10-16:10 UTC X posting; every 5 min the retries |
+| timers | `/etc/systemd/system/dualis-*.timer` | 02:00 UTC the morning email first (`news,filings,translate,daily-email`, lock `email`), then `all`; 00/06/12/18:40 UTC critical news; hourly 03:10-16:10 UTC X posting; every 5 min the retries |
 
 ## Sign in to a Claude subscription (once per account)
 
