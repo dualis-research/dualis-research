@@ -10,7 +10,8 @@ GitHub Actions' schedule or Kevin's Claude account.
 | `dualis-collect <dimensions> [schedule\|manual] [lock]` | `/usr/local/bin` | pulls `main`, installs, runs the dimensions; one run per lock at a time |
 | `collector.env` | `/srv/console/current/collector.env`, written by every console deploy (`deploy.yml`) | the data keys, mail, WhatsApp, X secrets; the database on `127.0.0.1` |
 | `claude.env` | `/srv/collector/claude.env`, made by `dualis-claude-login`, server only | the Claude subscription login; wins over the token in `collector.env` |
-| timers | `/etc/systemd/system/dualis-*.timer` | 02:00 UTC `all,daily-email`; 00/06/12/18:40 UTC critical news; hourly 03:10-16:10 UTC X posting |
+| `dualis-collect-retry` (+ `dualis-limit-reset`) | `/usr/local/bin` | every 5 min: a run the Claude limit stopped starts again 2 min after the reset Claude announced (3 retries at most) |
+| timers | `/etc/systemd/system/dualis-*.timer` | 02:00 UTC `all,daily-email`; 00/06/12/18:40 UTC critical news; hourly 03:10-16:10 UTC X posting; every 5 min the retries |
 
 ## Sign in to a Claude subscription (once per account)
 
@@ -19,7 +20,7 @@ the code shown back into the terminal. The token is saved on the server only.
 
 ## Switch the schedule to the server
 
-1. `systemctl enable --now dualis-collect.timer dualis-news-alert.timer dualis-x-publish.timer`
+1. `systemctl enable --now dualis-collect.timer dualis-news-alert.timer dualis-x-publish.timer dualis-collect-retry.timer`
 2. `gh variable set COLLECT_ON_SERVER -b true -R dualis-research/dualis-research`: the scheduled starts dualis-cron still
    sends to `collect.yml`, `news-alert.yml` and `x-publish.yml` then do nothing (two X posters would rotate one token).
 

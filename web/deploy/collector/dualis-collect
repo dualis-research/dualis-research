@@ -1,18 +1,32 @@
 #!/bin/bash
 # One collect run on the Dualis server (web/deploy/collector/README.md), started by a systemd timer or by hand:
-#   dualis-collect <dimensions> [trigger: schedule | manual] [lock name]
+#   dualis-collect <dimensions> [trigger: schedule | manual] [lock name] [attempt]
 # Runs main's code in the `dualis-collector` image, next to the database. Secrets: collector.env comes with every console
 # deploy (GitHub secrets); /srv/collector/claude.env holds the Claude subscription login made ON this server
 # (`dualis-claude-login`), which wins over the one in collector.env. One run per lock name at a time.
+# A run stopped by the Claude subscription's limit ("You've hit your 5-hour limit · resets 3:10pm (UTC)") starts again by
+# itself 2 minutes after that reset (`dualis-collect-retry`, every 5 minutes, runs the due files of /srv/collector/retry):
+# what Claude already answered is stored, so the second run only asks what is missing. 3 retries at most per run.
 set -euo pipefail
 dims=${1:?usage: dualis-collect <dimensions> [schedule|manual] [lock name]}
 trigger=${2:-manual}
 lock=${3:-collect}
+attempt=${4:-0}
 root=/srv/collector
 env_file=/srv/console/current/collector.env
 [ -f "$env_file" ] || { echo "collector: $env_file missing (it comes with the next console deploy)"; exit 1; }
 exec 9>"$root/$lock.lock"
-flock -n 9 || { echo "collector: a $lock run is still going, skipped"; exit 0; }
+again() { # again <epoch>: this same run, once more, at that time
+  mkdir -p "$root/retry"
+  printf '%s\t%s\t%s\t%s\t%s\n' "$1" "$dims" "$trigger" "$lock" "$((attempt + 1))" > "$root/retry/$lock.due"
+  echo "collector: runs again at $(date -u -d "@$1" '+%Y-%m-%d %H:%M UTC') (retry $((attempt + 1)))"
+}
+if ! flock -n 9; then
+  echo "collector: a $lock run is still going, skipped"
+  # a retry never gets lost behind another run: it waits 10 minutes more
+  [ "$attempt" -gt 0 ] && { attempt=$((attempt - 1)); again "$(( $(date +%s) + 600 ))"; }
+  exit 0
+fi
 
 if [ -d "$root/repo/.git" ]; then
   git -C "$root/repo" fetch -q --depth 1 origin main && git -C "$root/repo" reset -q --hard origin/main
@@ -24,9 +38,17 @@ echo "collector: $dims ($trigger) on $(git -C "$root/repo" log --oneline -1)"
 claude=()
 [ -f "$root/claude.env" ] && claude=(--env-file "$root/claude.env")
 # --memory: the server also runs Postgres and the console in 4 GB; the swap file takes a peak.
-exec docker run --rm --name "dualis-$lock-$$" --network host --memory 1500m --memory-swap 3g \
+log=$(mktemp)
+trap 'rm -f "$log"' EXIT
+status=0
+docker run --rm --name "dualis-$lock-$$" --network host --memory 1500m --memory-swap 3g \
   --env-file "$env_file" "${claude[@]}" \
   -e COLLECT_TRIGGER="$trigger" -e COLLECT_ONLY="${COLLECT_ONLY:-}" -e DAILY_EMAIL_MODE="${DAILY_EMAIL_MODE:-}" -e URGENT_ALERT_MODE="${URGENT_ALERT_MODE:-}" \
   -e NODE_OPTIONS=--max-old-space-size=1100 \
   -v "$root/repo:/repo" -v "$root/pnpm:/pnpm" -v "$root/home:/home/node" \
-  dualis-collector sh -c "pnpm install --frozen-lockfile --silent && pnpm collect '$dims'"
+  dualis-collector sh -c "pnpm install --frozen-lockfile --silent && pnpm collect '$dims'" 2>&1 | tee "$log" || status=$?
+if [ "$attempt" -lt 3 ] && grep -aq "hit your .* limit" "$log"; then
+  at=$(grep -a "hit your .* limit" "$log" | tail -1 | python3 /usr/local/bin/dualis-limit-reset)
+  [ -n "$at" ] && again "$at"
+fi
+exit "$status"

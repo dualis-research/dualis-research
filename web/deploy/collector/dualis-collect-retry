@@ -1,0 +1,15 @@
+#!/bin/bash
+# Starts again the collect runs a Claude limit stopped, once their reset time has passed (files written by
+# dualis-collect in /srv/collector/retry: epoch, dimensions, trigger, lock, attempt). Run every 5 minutes by its timer.
+set -uo pipefail
+dir=/srv/collector/retry
+[ -d "$dir" ] || exit 0
+now=$(date +%s)
+for f in "$dir"/*.due; do
+  [ -f "$f" ] || continue
+  IFS=$'\t' read -r at dims trigger lock attempt < "$f"
+  [ "$at" -le "$now" ] || continue
+  rm -f "$f"
+  echo "collector-retry: $dims ($trigger, $lock), retry $attempt"
+  /usr/local/bin/dualis-collect "$dims" "$trigger" "$lock" "$attempt" || echo "collector-retry: $lock ended with an error"
+done
