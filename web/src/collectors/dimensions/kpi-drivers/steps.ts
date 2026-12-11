@@ -195,6 +195,29 @@ export function changeRows(events: GoldDriverEvent[], changes: Map<string, Candi
   });
 }
 
+/** How far before a change the company's own events are kept for the confidence: a profit alert or a trading update that made the change known. */
+export const KNOWN_BEFORE_DAYS = 120;
+
+/**
+ * The rows the confidence reads: every results release, every event the candidate changed on or the price
+ * made a significant move on, and the
+ * company's own events of the 4 months before each change (what could have made it known, so a quiet change reads
+ * right). An event with neither, far from any change, says nothing of the candidate: 10 years of them (2,380 for
+ * Quantum) went into each of ~80 prompts a run and changed every stored answer's key with each day's news, so one run
+ * used up the Claude subscription's 5-hour limit in 25 minutes and asked it all again the next (2026-12-11).
+ */
+export function verdictRows(rows: KpiEventRow[], events: Pick<GoldDriverEvent, "id" | "scope">[]): KpiEventRow[] {
+  const company = new Set(events.filter((e) => e.scope !== "industry").map((e) => e.id));
+  const changes = rows.filter((r) => r.kpiMoved === true).map((r) => Date.parse(r.day));
+  const span = KNOWN_BEFORE_DAYS * 24 * 3600 * 1000;
+  return rows.filter((r) => {
+    if (r.result !== "nothing" || r.period !== null || r.kind === "release") return true;
+    if (!company.has(r.eventId)) return false;
+    const day = Date.parse(r.day);
+    return changes.some((c) => day <= c && c - day <= span);
+  });
+}
+
 /**
  * Step B's two tests, counted by code from the rows; the confidence is the AI's.
  * A = each significant change of the candidate: did the price make a significant unbiased move on it (the day of, else

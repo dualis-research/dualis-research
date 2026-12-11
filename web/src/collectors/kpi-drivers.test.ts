@@ -10,7 +10,7 @@ import type { Complete } from "@/llm/complete";
 import { testDb } from "@/test/db";
 import { NO_REACTION, reversal, seedNote, setReversal } from "@/test/price-drivers";
 import type { StoredSeries } from "./dimensions/analysis/series";
-import { driverTests, eventRows, kpiPeriods, kpiSource, measureKpi, parseCandidates, parseFormula, promoteKpis, type KpiPayload } from "./dimensions/kpi-drivers";
+import { driverTests, eventRows, judgeChanges, kpiPeriods, verdictRows, VERDICT_SYSTEM, kpiSource, measureKpi, parseCandidates, parseFormula, promoteKpis, type KpiPayload } from "./dimensions/kpi-drivers";
 import { tradingDayOf } from "./markets";
 import { marketReactionSource, promoteMarketReactions } from "./dimensions/market-reaction";
 import { indexesFor, localIndex } from "./benchmark";
@@ -78,6 +78,24 @@ describe("step B, the code half: when a candidate changed, each event crossed wi
     expect(driverTests(rows, moves)).toEqual({ changes: 2, followed: 1, against: 1, opposite: 0, moves: 1, explained: 1, explainedMoveIds: ["M-down"] });
   });
 
+  it("the confidence reads the events that bear on the candidate, never 10 years of quiet ones (2026-12-11: 2,380 rows a prompt, the Claude limit gone in 25 minutes)", () => {
+    const ev = (id: string, kind: "release" | "news" | "filing", day: string, moveId: string | null, scope: "company" | "industry" = "company") => ({ id: `${SYMBOL}|${kind}:${id}`, symbol: SYMBOL, kind, sourceId: id, day, title: id, url: null, stock: -0.1, benchReturn: 0, beta: 1, reaction: -0.1, z: moveId ? -3 : -0.5, bench: "Hang Seng", moveId, rebuiltAt: new Date(), ...NO_REACTION, scope });
+    const periods = [{ period: "2026-03", periodType: "half" as const, value: 0.2, prior: 0.06, change: 0.14, changeKind: "points" as const, significant: true, why: "w", releaseId: `${SYMBOL}|release:C`, releaseDay: "2026-05-26", cite: null }];
+    const events = [
+      ev("old-quiet", "filing", "2024-03-01", null), // quiet, far from any change: says nothing
+      ev("moved", "filing", "2024-05-17", "M-down"), // the price moved: another cause, kept
+      ev("alert", "filing", "2026-03-01", null), // quiet, the company's own, 86 days before the change: may have made it known
+      ev("sector", "news", "2026-03-02", null, "industry"), // quiet industry news: says nothing
+      ev("C", "release", "2026-05-26", null), // the change itself
+      ev("after", "news", "2026-06-01", null), // quiet, after the change
+    ];
+    const rows = eventRows(events, periods, "up", [{ id: "M-down", direction: "down" as const }]);
+    expect(verdictRows(rows, events).map((r) => r.sourceId)).toEqual(["moved", "alert", "C"]);
+    // The tests still count every row, and the prompt says what the table holds.
+    expect(driverTests(rows, [{ id: "M-down", direction: "down" as const }])).toMatchObject({ changes: 1, moves: 1 });
+    expect(VERDICT_SYSTEM).toContain("every other event is left out");
+  });
+
   it("reads a figure the company renamed over the years as ONE series (Thierry 2026-12-05: services revenue showed 5 half years of 20)", () => {
     const renamed = new Map([
       ["hline:segment:product:Provision of treatment services", series("hline:segment:product:Provision of treatment services", "half", "currency", [["2024-03", 423], ["2024-09", 430], ["2025-03", 432]])],
@@ -131,6 +149,38 @@ describe("step B, the code half: when a candidate changed, each event crossed wi
     ]);
     expect(() => parseCandidates(JSON.stringify({ candidates: [{ name: "X", kind: "kpi", why: "w", expected: "sideways" }] }), catalog)).toThrow(/sideways/);
     expect(() => parseCandidates(JSON.stringify({ candidates: [{ name: "X", kind: "macro", why: "w", expected: "up" }] }), catalog)).toThrow(/macro/);
+  });
+});
+
+describe("step B: a candidate with no figure reads each event once (2026-12-11: 1,200 lines asked again with every headline)", () => {
+  let db: Db;
+  let close: () => Promise<void>;
+  beforeEach(async () => {
+    ({ db, close } = await testDb());
+  });
+  afterEach(async () => close());
+  it("a later run asks only the new events, with the changes already found as what is known", async () => {
+    const ev = (id: string, day: string, title: string) => ({ id: `${SYMBOL}|news:${id}`, symbol: SYMBOL, kind: "news" as const, sourceId: id, day, title, url: null, stock: 0, benchReturn: 0, beta: 1, reaction: 0, z: 0, bench: "Hang Seng", moveId: null, rebuiltAt: new Date(), ...NO_REACTION });
+    const k = { name: "Beauty licensing rules", kind: "policy" as const, expected: "up" as const, why: "w", series: null, formula: null, foundIn: [] };
+    const prompts: string[] = [];
+    const answers = ['{"changes": [{"event": "E2", "change": "down", "why": "licence required"}]}', '{"changes": [{"event": "E1", "change": "up", "why": "licence eased"}]}'];
+    const fake: Complete = async (req) => {
+      prompts.push(req.prompt);
+      return { text: answers[prompts.length - 1], model: "fake" };
+    };
+    const first = [ev("a", "2024-01-05", "Shop opens"), ev("b", "2024-03-01", "Licence required for laser treatments")];
+    const one = await judgeChanges(db, fake, SYMBOL, "Co", k as never, first as never);
+    expect([...one]).toEqual([[`${SYMBOL}|news:b`, { up: false, why: "licence required" }]]);
+    // The same events: nothing asked.
+    await judgeChanges(db, fake, SYMBOL, "Co", k as never, first as never);
+    expect(prompts).toHaveLength(1);
+    // One new event: it alone is read, the known change listed before it; both changes come back.
+    const two = await judgeChanges(db, fake, SYMBOL, "Co", k as never, [...first, ev("c", "2025-02-01", "Licence rule eased")] as never);
+    expect(prompts).toHaveLength(2);
+    expect(prompts[1]).toContain("Changes of it already read in earlier events, oldest first:\n2024-03-01 News: Licence required for laser treatments (down: licence required)");
+    expect(prompts[1]).toContain("The events to read, oldest first:\nE1 2025-02-01 News: Licence rule eased");
+    expect(prompts[1]).not.toContain("Shop opens");
+    expect([...two].map(([id, c]) => [id.split(":")[1], c.up])).toEqual([["b", false], ["c", true]]);
   });
 });
 
