@@ -10,10 +10,11 @@ import { YAHOO_HEADERS, yahooSession } from "../consensus/sources";
 import { firstJsonObject } from "@/llm/judge";
 import { stripDashes } from "@/llm/dashes";
 import { analysedSymbols } from "../watchlist";
+import { marketOf, tickerBase } from "../../markets";
 
 /**
  * Market references for the fair value (Kevin 2026-11-06): the comparable listed companies of each analysed ticker
- * (Claude picks 4 to 6 once per company profile) and, from Yahoo, their EV/EBITDA, P/E and P/B today with size, growth and margins, plus the analyst price
+ * (Claude picks 4 to 6 once per company profile) and, from Yahoo, their EV/EBITDA, P/E and P/B today with size, growth and margins (a Korean peer's P/E and P/B from Naver when Yahoo holds none), plus the analyst price
  * targets on the ticker itself. Subjects: `pick:<symbol>` (round 0, Claude), `quote:<yahoo symbol>` (round 1, Yahoo).
  */
 
@@ -96,6 +97,36 @@ export const quoteSource: Source = {
   },
 };
 
+/**
+ * Korean listings: Yahoo holds no P/E for most KOSDAQ names (Worldex's 5 comparables had none, 2026-12-11), so
+ * Naver Finance (FnGuide figures) is asked beside it and fills what Yahoo leaves empty.
+ */
+export const naverQuoteSource: Source = {
+  name: "naver",
+  requiredEnv: [],
+  covers: (s) => s.startsWith("quote:") && marketOf(s.slice(6)) === "KR",
+  async fetch(subject: string, ctx: SourceContext): Promise<FetchOutcome> {
+    const url = `https://m.stock.naver.com/api/stock/${tickerBase(subject.slice(6))}/integration`;
+    const out = await getJson(ctx, url, { url });
+    if (!out.error && !Array.isArray((out.payload as NaverIntegration)?.totalInfos)) return { ...out, error: "Naver returned no figures for this symbol" };
+    return out;
+  },
+};
+
+type NaverIntegration = { totalInfos?: { code?: string; value?: string }[] };
+
+/** What Naver says of a Korean stock: trailing P/E (`per`), P/E on consensus EPS (`cnsPer`), P/B (`pbr`), printed "30.06배" ("N/A" for a loss). */
+export function readNaver(payload: unknown) {
+  const infos = (payload as NaverIntegration).totalInfos ?? [];
+  const of = (code: string) => {
+    const v = infos.find((i) => i.code === code)?.value;
+    if (typeof v !== "string") return null;
+    const m = /^-?[\d,]+(\.\d+)?/.exec(v.trim());
+    return m ? Number(m[0].replaceAll(",", "")) : null;
+  };
+  return { pe: multiple(of("per"), 500), peForward: multiple(of("cnsPer"), 500), pb: multiple(of("pbr"), 100) };
+}
+
 /** A multiple a peer trades at: positive and below a sanity cap (a negative or absurd one is not a multiple). */
 const multiple = (x: number | null, cap: number) => (x !== null && x > 0 && x < cap ? x : null);
 
@@ -146,7 +177,7 @@ async function storePicks(db: Db, fetches: BronzeFetch[]): Promise<number> {
 export const peersDim: Dimension = {
   name: PEERS_DIMENSION,
   description: "Comparable listed companies per analysed ticker (Claude picks them once per company profile) with their EV/EBITDA, P/E and P/B today, size, growth and margins, and the analyst price targets on the ticker (Yahoo). The fair value's multiple methods price base and high off these peers; Analyst price targets reads the targets.",
-  sources: [pickSource, quoteSource],
+  sources: [pickSource, quoteSource, naverQuoteSource],
   subjects: async (db) => (await analysedSymbols(db)).map((s) => `pick:${s}`),
   // Round 1: the picks of round 0 are in silver once stored; quote the ticker itself (targets) and each peer.
   expand: async (db, soFar, round) => {
@@ -165,13 +196,17 @@ export async function rebuildPeersGold(db: Db, fetches: BronzeFetch[], now = new
   const symbols = [...new Set(fetches.filter((f) => f.source === "claude").map((f) => f.subject.slice(5)))];
   const sets = await currentSets(db, symbols);
   const quotes = new Map(fetches.filter((f) => f.source === "yahoo" && !f.error).map((f) => [f.subject.slice(6), readSummary(f.payload)]));
+  const naver = new Map(fetches.filter((f) => f.source === "naver" && !f.error).map((f) => [f.subject.slice(6), readNaver(f.payload)]));
   const peerRows: (typeof peers.$inferInsert)[] = [];
   const targetRows: (typeof analystTargets.$inferInsert)[] = [];
   for (const symbol of symbols) {
     for (const p of sets.get(symbol) ?? []) {
       const q = quotes.get(p.symbol);
       if (!q) continue;
-      peerRows.push({ id: `${symbol}|${p.symbol}`, symbol, peerSymbol: p.symbol, name: q.name ?? p.name, why: p.why, currency: q.currency, evEbitda: q.evEbitda, pe: q.pe, peForward: q.peForward, pb: q.pb, marketCap: q.marketCap, revenueGrowth: q.revenueGrowth, ebitdaMargin: q.ebitdaMargin, sources: ["claude", "yahoo"], asOf: now });
+      // Yahoo's figure first; Naver only where Yahoo holds none.
+      const n = naver.get(p.symbol);
+      const filled = n !== undefined && ((q.pe === null && n.pe !== null) || (q.peForward === null && n.peForward !== null) || (q.pb === null && n.pb !== null));
+      peerRows.push({ id: `${symbol}|${p.symbol}`, symbol, peerSymbol: p.symbol, name: q.name ?? p.name, why: p.why, currency: q.currency, evEbitda: q.evEbitda, pe: q.pe ?? n?.pe ?? null, peForward: q.peForward ?? n?.peForward ?? null, pb: q.pb ?? n?.pb ?? null, marketCap: q.marketCap, revenueGrowth: q.revenueGrowth, ebitdaMargin: q.ebitdaMargin, sources: filled ? ["claude", "yahoo", "naver"] : ["claude", "yahoo"], asOf: now });
     }
     const own = quotes.get(symbol);
     if (own?.targets) targetRows.push({ symbol, ...own.targets, analysts: own.targets.analysts === null ? null : Math.round(own.targets.analysts), currency: own.currency, sources: ["yahoo"], asOf: now });
