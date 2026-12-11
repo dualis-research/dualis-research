@@ -1,5 +1,5 @@
 import { and, eq, inArray } from "drizzle-orm";
-import type { GoldDriverEvent } from "@/db/schema/analysis";
+import { EVENT_ABOUT, type EventAbout, type GoldDriverEvent } from "@/db/schema/analysis";
 import { dailyItemTexts } from "@/db/schema/daily-email";
 import * as silver from "@/db/schema/silver";
 import type { Db } from "@/db/types";
@@ -106,6 +106,63 @@ export async function readEvents(db: Db, complete: Complete, company: string, ev
   for (const e of events) {
     const reading = hit.get(`${e.id}|${keyOf(e)}`);
     if (reading) out.set(e.id, reading);
+  }
+  return out;
+}
+
+/**
+ * What each NEWS event is about (Kevin 2026-12-11: « Rollins Inc (RLS.DE) balance sheet » and « The 6 Best Cooling and
+ * Soothing Face Masks » sat under Water Oasis: a search on the company's name or on a brand it sells returns pages that
+ * say nothing of it). One stored judgment per event and sentence (`event-about`), asked on the sentence already read,
+ * never on the price; `unrelated` hides the event from every list. No step of the analysis reads it.
+ */
+export const ABOUT_QUESTION = "event-about@v1";
+export const ABOUT_SUBJECT_KIND = "event-about";
+const ABOUT_BATCH = 60;
+
+export const ABOUT_SYSTEM = [
+  "You sort the news a search tied to a listed company, for an equity analyst who follows that company.",
+  "For each item: company = it is about this company itself; industry = it is about a competitor, a supplier, a customer, or the market this company sells in, in a way an investor in this company would want to know; unrelated = neither: another company's quote or data page, a consumer guide, a product ranking, celebrity or lifestyle news, a namesake.",
+  "Judge from what the item says, never from where it was found. When in doubt between industry and unrelated, industry.",
+  "JSON only, no prose, no code fence:",
+  '{"events": [{"event": "E1", "about": "company" | "industry" | "unrelated"}]}',
+].join("\n");
+
+export async function aboutEvents(db: Db, complete: Complete, company: string, events: GoldDriverEvent[], readings: Map<string, EventReading>, opts: { maxCalls?: number } = {}): Promise<Map<string, EventAbout>> {
+  const out = new Map<string, EventAbout>();
+  const news = events.filter((e) => e.kind === "news" && readings.has(e.id));
+  if (news.length === 0) return out;
+  const keyOf = (e: GoldDriverEvent) => `${ABOUT_QUESTION}:${fnv(`${e.title}|${readings.get(e.id)!.summary}`)}`;
+  const hit = new Map<string, EventAbout>();
+  for (let i = 0; i < news.length; i += 500) {
+    const stored = await db
+      .select({ subjectId: silver.judgments.subjectId, questionKey: silver.judgments.questionKey, verdict: silver.judgments.verdict })
+      .from(silver.judgments)
+      .where(and(eq(silver.judgments.subjectKind, ABOUT_SUBJECT_KIND), inArray(silver.judgments.subjectId, news.slice(i, i + 500).map((e) => e.id))));
+    for (const j of stored) hit.set(`${j.subjectId}|${j.questionKey}`, j.verdict as EventAbout);
+  }
+  const missing = news.filter((e) => !hit.has(`${e.id}|${keyOf(e)}`));
+  let calls = 0;
+  for (let i = 0; i < missing.length; i += ABOUT_BATCH) {
+    if (opts.maxCalls !== undefined && calls >= opts.maxCalls) break;
+    calls++;
+    const batch = missing.slice(i, i + ABOUT_BATCH);
+    const prompt = [`Company: ${company}`, "", ...batch.map((e, j) => `E${j + 1} ${e.day}: ${e.title.replace(/\s+/g, " ")}\n  Says: ${readings.get(e.id)!.summary}`)].join("\n");
+    const r = await complete({ system: ABOUT_SYSTEM, prompt });
+    const obj = JSON.parse(firstJsonObject(r.text)) as { events?: unknown };
+    if (!Array.isArray(obj.events)) throw new Error(`kpi-drivers: event-about answer has no events array: ${r.text.slice(0, 200)}`);
+    const byLabel = new Map((obj.events as Record<string, unknown>[]).map((x) => [String(x.event), x.about]));
+    const rows = batch.map((e, j) => {
+      const about = byLabel.get(`E${j + 1}`);
+      if (typeof about !== "string" || !(EVENT_ABOUT as readonly string[]).includes(about)) throw new Error(`kpi-drivers: no « about » for E${j + 1} (${e.title.slice(0, 60)})`);
+      hit.set(`${e.id}|${keyOf(e)}`, about as EventAbout);
+      return { subjectKind: ABOUT_SUBJECT_KIND, subjectId: e.id, questionKey: keyOf(e), question: `${ABOUT_QUESTION}: is « ${e.title.slice(0, 160)} » about the company, its industry, or neither?`, verdict: about, probability: 1, citedSentence: null, reason: readings.get(e.id)!.summary, model: r.model, raw: { about } };
+    });
+    await db.insert(silver.judgments).values(rows).onConflictDoNothing();
+  }
+  for (const e of news) {
+    const about = hit.get(`${e.id}|${keyOf(e)}`);
+    if (about) out.set(e.id, about);
   }
   return out;
 }

@@ -1,0 +1,1 @@
+ALTER TABLE "gold"."event_readings" ADD COLUMN "about" text;

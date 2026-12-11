@@ -1,5 +1,5 @@
 import { and, asc, eq, inArray, like } from "drizzle-orm";
-import { CANDIDATE_KINDS, driverEvents, eventReadings, KPI_LEVELS, kpiDrivers, priceMoves, type RejectedCandidate, type CandidateKind, type DocCitation, type DriverTests, type GoldDriverEvent, type GoldPriceMove, type KpiEventRow, type KpiLevel, type KpiMeasure, type KpiPeriod } from "@/db/schema/analysis";
+import { type EventAbout, CANDIDATE_KINDS, driverEvents, eventReadings, KPI_LEVELS, kpiDrivers, priceMoves, type RejectedCandidate, type CandidateKind, type DocCitation, type DriverTests, type GoldDriverEvent, type GoldPriceMove, type KpiEventRow, type KpiLevel, type KpiMeasure, type KpiPeriod } from "@/db/schema/analysis";
 import { documentPages } from "@/db/schema/documents";
 import * as gold from "@/db/schema/gold";
 import * as silver from "@/db/schema/silver";
@@ -15,7 +15,7 @@ import { stripDashes } from "@/llm/dashes";
 import { notesText } from "@/inputs/notes";
 import { analysedSymbols } from "../watchlist";
 import { CHAIN, changeRows, driverTests, eventRows, kpiChange, kpiPeriods, kpiValue, measureKpi, parseFormula, periodEnd, periodWords, verdictRows, type CandidateChange, type JudgedMove } from "./steps";
-import { eventTexts, QUIET_BATCH, quietReadCalls, readEvents, type EventReading } from "./readings";
+import { aboutEvents, eventTexts, QUIET_BATCH, quietReadCalls, readEvents, type EventReading } from "./readings";
 import { HISTORY_YEARS } from "@/collectors/history";
 
 export * from "./steps";
@@ -480,7 +480,7 @@ export async function judgeKpiMoves(
 
 export type KpiDriverResult = KpiCandidate & Verdict & { measure: KpiMeasure | null; periods: KpiPeriod[]; rows: KpiEventRow[]; tests: DriverTests; direction: "up" | "down" | null };
 /** What the AI read in an event and the candidates it set aside for it (`gold.event_readings`). */
-export type EventReadingRow = { eventId: string; summary: string; basis: "text" | "title"; rejected: RejectedCandidate[] };
+export type EventReadingRow = { eventId: string; summary: string; basis: "text" | "title"; rejected: RejectedCandidate[]; about?: EventAbout | null };
 export type KpiPayload = { symbol: string; drivers: KpiDriverResult[]; readings?: EventReadingRow[] };
 
 /** The confidence from the event table and the two tests, then its sentence cut to 15 words. */
@@ -625,7 +625,16 @@ export async function judgeKpis(db: Db, complete: Complete, symbol: string): Pro
     console.warn(`[collector:kpi-drivers] ${symbol}: quiet events not summarised this run: ${err instanceof Error ? err.message : String(err)}`);
     quietRead = await readEvents(db, complete, company, quiet, await eventTexts(db, quiet), { maxCalls: 0 });
   }
-  return { symbol, drivers, readings: [...readings, ...quietRead].map(([eventId, r]) => ({ eventId, summary: r.summary, basis: r.basis, rejected: answer.rejected.get(eventId) ?? [] })) };
+  // What each news item is about, on the sentence just read (the reader's lists hide the unrelated ones); same budget, same rule on a failure.
+  const everyReading = new Map([...readings, ...quietRead]);
+  let about = new Map<string, EventAbout>();
+  try {
+    about = await aboutEvents(db, complete, company, events, everyReading, { maxCalls: quietReadCalls() });
+  } catch (err) {
+    console.warn(`[collector:kpi-drivers] ${symbol}: news not sorted this run: ${err instanceof Error ? err.message : String(err)}`);
+    about = await aboutEvents(db, complete, company, events, everyReading, { maxCalls: 0 });
+  }
+  return { symbol, drivers, readings: [...everyReading].map(([eventId, r]) => ({ eventId, summary: r.summary, basis: r.basis, rejected: answer.rejected.get(eventId) ?? [], about: about.get(eventId) ?? null })) };
 }
 
 export const kpiSource: Source = {
@@ -693,7 +702,7 @@ export async function promoteKpis(db: Db, fetches: BronzeFetch[]): Promise<numbe
         asOf: new Date(),
       };
     });
-    const read = (p.readings ?? []).map((r) => ({ id: r.eventId, symbol, summary: r.summary, basis: r.basis, rejected: r.rejected ?? [] }));
+    const read = (p.readings ?? []).map((r) => ({ id: r.eventId, symbol, summary: r.summary, basis: r.basis, rejected: r.rejected ?? [], about: r.about ?? null }));
     await db.transaction(async (tx) => {
       await tx.delete(kpiDrivers).where(eq(kpiDrivers.symbol, symbol));
       if (rows.length) await tx.insert(kpiDrivers).values(rows);

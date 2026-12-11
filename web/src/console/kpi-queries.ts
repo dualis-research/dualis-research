@@ -60,7 +60,7 @@ export const cleanPrice = cache(async (symbol: string) => {
 export const proofData = cache(async (symbol: string) => {
   const db = getDb();
   const since = sinceDay();
-  const [events, moves, kpis, chart, industry, [story], [signal], readings, episodes, read] = await Promise.all([
+  const [stored, moves, kpis, chart, industry, [story], [signal], readings, episodes, read] = await Promise.all([
     db.select().from(driverEvents).where(eq(driverEvents.symbol, symbol)).orderBy(asc(driverEvents.day), asc(driverEvents.id)),
     db.select().from(priceMoves).where(and(eq(priceMoves.symbol, symbol), gte(priceMoves.endDay, since))).orderBy(asc(priceMoves.startDay)),
     kpiDriversOf(symbol),
@@ -75,6 +75,8 @@ export const proofData = cache(async (symbol: string) => {
     // What the AI read in each event (one sentence) and the candidates it set aside for it.
     eventReadingsOf(symbol),
   ]);
+  // A news page the search tied to the ticker that says nothing of the company or its industry is never listed.
+  const events = stored.filter((e) => read.get(e.id)?.about !== "unrelated");
   // Each Price Driver the narrative rests on, under its own name, with the narrative's one belief about it.
   const pds = kpis.filter((k) => k.level === "strong" || k.level === "weak").sort((a, b) => (a.level === b.level ? a.rank - b.rank : a.level === "strong" ? -1 : 1));
   const narrative = story
