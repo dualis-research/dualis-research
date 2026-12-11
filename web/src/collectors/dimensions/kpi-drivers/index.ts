@@ -15,7 +15,7 @@ import { stripDashes } from "@/llm/dashes";
 import { notesText } from "@/inputs/notes";
 import { analysedSymbols } from "../watchlist";
 import { CHAIN, changeRows, driverTests, eventRows, kpiChange, kpiPeriods, kpiValue, measureKpi, parseFormula, periodEnd, periodWords, verdictRows, type CandidateChange, type JudgedMove } from "./steps";
-import { eventTexts, readEvents, type EventReading } from "./readings";
+import { eventTexts, QUIET_BATCH, quietReadCalls, readEvents, type EventReading } from "./readings";
 import { HISTORY_YEARS } from "@/collectors/history";
 
 export * from "./steps";
@@ -615,7 +615,17 @@ export async function judgeKpis(db: Db, complete: Complete, symbol: string): Pro
     const last = [...periods].reverse().find((p) => p.change !== null);
     drivers.push({ ...k, ...verdict, measure: measured?.measure ?? null, periods, rows, tests, direction: last ? (last.change! >= 0 ? "up" : "down") : null });
   }
-  return { symbol, drivers, readings: [...readings].map(([eventId, r]) => ({ eventId, summary: r.summary, basis: r.basis, rejected: answer.rejected.get(eventId) ?? [] })) };
+  // The quiet events (no significant reaction) get their sentence too, for the reader only: no step reads them. Newest
+  // first, a few calls a run; a failed batch costs this run's quiet summaries, never the analysis above.
+  const quiet = events.filter((e) => !eventMoved(e) && e.kind !== "release").sort((a, b) => b.day.localeCompare(a.day));
+  let quietRead = new Map<string, EventReading>();
+  try {
+    quietRead = await readEvents(db, complete, company, quiet, await eventTexts(db, quiet), { batch: QUIET_BATCH, maxCalls: quietReadCalls() });
+  } catch (err) {
+    console.warn(`[collector:kpi-drivers] ${symbol}: quiet events not summarised this run: ${err instanceof Error ? err.message : String(err)}`);
+    quietRead = await readEvents(db, complete, company, quiet, await eventTexts(db, quiet), { maxCalls: 0 });
+  }
+  return { symbol, drivers, readings: [...readings, ...quietRead].map(([eventId, r]) => ({ eventId, summary: r.summary, basis: r.basis, rejected: answer.rejected.get(eventId) ?? [] })) };
 }
 
 export const kpiSource: Source = {

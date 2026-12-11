@@ -14,7 +14,12 @@ import { fnv } from "../analysis/facts";
  * news article or a filing as `event-texts` stored it), from its headline only when no text could be read, and said so
  * (`basis`). One stored judgment per event and material (`silver.judgments`, kind `event-reading`): a text read later
  * asks again once.
+ * Every event gets one (Kevin 2026-12-11, « still no summary » on an event the price did not react to): the events
+ * with a significant reaction and the results releases in full each run (step A reads them); the others, the quiet
+ * ones, newest first, `QUIET_READ_CALLS` calls of `QUIET_BATCH` events per ticker and run until none is left.
  */
+export const QUIET_BATCH = 40;
+export const quietReadCalls = () => Number(process.env.EVENT_READ_CALLS ?? 30);
 export const READING_QUESTION = "event-reading@v1";
 export const READING_SUBJECT_KIND = "event-reading";
 /** Events per call and how much of each text the summary reads. */
@@ -56,7 +61,9 @@ export async function eventTexts(db: Db, events: Pick<GoldDriverEvent, "id" | "k
  * One reading per event, stored once per event and material. `material` = the text each event is read from (a release:
  * its results pages; else its stored article or filing text); an event without one is read from its headline.
  */
-export async function readEvents(db: Db, complete: Complete, company: string, events: GoldDriverEvent[], material: Map<string, string>): Promise<Map<string, EventReading>> {
+export async function readEvents(db: Db, complete: Complete, company: string, events: GoldDriverEvent[], material: Map<string, string>, opts: { batch?: number; maxCalls?: number } = {}): Promise<Map<string, EventReading>> {
+  const size = opts.batch ?? BATCH;
+  let calls = 0;
   const out = new Map<string, EventReading>();
   if (events.length === 0) return out;
   const textOf = (e: GoldDriverEvent) => material.get(e.id)?.slice(0, TEXT_CHARS) ?? null;
@@ -70,8 +77,11 @@ export async function readEvents(db: Db, complete: Complete, company: string, ev
     for (const j of stored) hit.set(`${j.subjectId}|${j.questionKey}`, j.raw as EventReading);
   }
   const missing = events.filter((e) => !hit.has(`${e.id}|${keyOf(e)}`));
-  for (let i = 0; i < missing.length; i += BATCH) {
-    const batch = missing.slice(i, i + BATCH);
+  for (let i = 0; i < missing.length; i += size) {
+    // A capped read (the quiet events' backlog) stops here: the events left are read by the next runs, in the order given.
+    if (opts.maxCalls !== undefined && calls >= opts.maxCalls) break;
+    calls++;
+    const batch = missing.slice(i, i + size);
     const prompt = [
       `Company: ${company}`,
       "",
@@ -93,6 +103,9 @@ export async function readEvents(db: Db, complete: Complete, company: string, ev
     });
     await db.insert(silver.judgments).values(rows).onConflictDoNothing();
   }
-  for (const e of events) out.set(e.id, hit.get(`${e.id}|${keyOf(e)}`)!);
+  for (const e of events) {
+    const reading = hit.get(`${e.id}|${keyOf(e)}`);
+    if (reading) out.set(e.id, reading);
+  }
   return out;
 }

@@ -1,13 +1,13 @@
 import { ArrowSquareOutIcon, ArrowsDownUpIcon, BuildingsIcon, CalculatorIcon, ChartBarIcon, DatabaseIcon, FileTextIcon, FilesIcon, MathOperationsIcon, SlidersHorizontalIcon, TableIcon, TextAlignLeftIcon } from "@phosphor-icons/react/ssr";
 import { KTable, KTableBody, KTableCell, KTableHead, KTableHeader, KTableRow } from "@/console/kumo";
 import Link from "@/console/link";
-import { getPriceMove, getStoryEpisode, getValuation } from "./analysis-queries";
+import { getDriverEvent, getPriceMove, getStoryEpisode, getValuation } from "./analysis-queries";
 import { CAUSE_WORD } from "./story-words";
 import { ArticleBody } from "./article";
 import { MethodsTable, RangeCards, ValuationField } from "./valuation-ui";
 import { fairValueDetail, kpiDetail, priceDetail } from "./board-queries";
 import { eventReadingsOf, kpiDriver, kpiDriversOf } from "./kpi-queries";
-import { DriverProof, EventLine, keptByEvent, type Readings } from "./proof";
+import { DriverProof, EventKind, EventLine, eventTitle, keptByEvent, priceWords, type Readings } from "./proof";
 import { itemHref, metricLabel } from "./analysis";
 import { DriverExhibit, ExhibitChart } from "./driver-chart";
 import { formatUnit } from "./exhibit-format";
@@ -27,6 +27,7 @@ import { ROW_LINK } from "./row-shade";
  * figure or quote comes from is one click on it (SOURCES-ONE-CLICK-1123, `sourced.tsx`), never a « Source: » line.
  * Items: `fair-value`, `kdriver:<id>` (a Price Driver Candidate: step B then step D), `kpi:<metric>`, `price`,
  * `valuation:<method>`, `move:<move id>` (a significant unbiased 1-week move and its events), `story:<episode id>` (step F),
+ * `event:<event id>` (one event: what it says, the price after it, its source),
  * `doc:<document id>:<page>[:<quote>]` (one page of a company document, the quote highlighted), `src:<payload>` (a data
  * figure's source: series, providers by name, date).
  */
@@ -165,6 +166,69 @@ async function moveItem(symbol: string, id: string): Promise<ItemView | null> {
             )}
           </Drawer>
         </Drawers>
+      </>
+    ),
+  };
+}
+
+/** Who published a link, as a reader names it: the site's own name, never a raw URL. */
+function publisher(url: string): string {
+  const host = new URL(url).hostname.replace(/^www\./, "");
+  return host === "news.google.com" ? "Google News" : host;
+}
+
+/**
+ * One event (`event:<id>`; Kevin 2026-12-11: a click on an event showed its headline and « Source: Not recorded »):
+ * what it says in one sentence, the candidates step A kept or set aside for it, the price after it, then its source.
+ */
+async function eventItem(symbol: string, id: string): Promise<ItemView | null> {
+  const [e, readings] = await Promise.all([getDriverEvent(id), readingsOf(symbol)]);
+  if (!e || e.symbol !== symbol) return null;
+  const r = readings.read.get(e.id);
+  const kept = readings.kept.get(e.id) ?? [];
+  const link = e.url && /^https:\/\//.test(e.url) ? e.url : null;
+  return {
+    title: eventTitle(e.title),
+    subtitle: (
+      <span className="flex flex-wrap items-center gap-x-2">
+        {day(e.day)}
+        <EventKind e={e} />
+      </span>
+    ),
+    body: (
+      <>
+        {r ? (
+          <p className="text-xl leading-snug text-kumo-strong">
+            <Rich text={r.summary} />
+          </p>
+        ) : (
+          <p className="text-base text-kumo-subtle">Not read yet.</p>
+        )}
+        {r?.basis === "title" && <p className="text-sm text-kumo-subtle">Summed up from its headline only.</p>}
+        <div className="rounded-lg ring-1 ring-kumo-hairline">
+          <FactList>
+            <Fact label="Price after it">{e.reaction === null && e.dayReaction === null ? "Not measured yet" : priceWords({ bar: e.bar, dayReaction: e.dayReaction, dayZ: e.dayZ, weekDays: e.weekDays, basis: e.basis, reaction: e.reaction, z: e.z, priceMoved: e.moved !== null })}</Fact>
+            {kept.length > 0 && <Fact label="Candidates read in it">{kept.join(", ")}</Fact>}
+            {r && r.rejected.length > 0 && <Fact label="Set aside">{r.rejected.map((x) => `${x.name} (${x.why})`).join(" · ")}</Fact>}
+            {link && <Fact label="Source">{publisher(link)}</Fact>}
+          </FactList>
+        </div>
+        {e.moveId && (
+          <Link href={itemHref(symbol, `move:${e.moveId}`)} scroll={false} className={`-mx-2 block rounded-md px-2 py-1.5 text-sm ${ROW_LINK}`}>
+            The significant move it sits in ›
+          </Link>
+        )}
+        {e.kind === "release" ? (
+          <Link href={itemHref(symbol, docItemId(e.sourceId, 1))} scroll={false} className={`-mx-2 block rounded-md px-2 py-1.5 text-sm ${ROW_LINK}`}>
+            Read the report ›
+          </Link>
+        ) : (
+          link && (
+            <a href={link} target="_blank" rel="noreferrer" className={external}>
+              Open the original <ArrowSquareOutIcon size={14} className="mt-1 shrink-0" aria-label="opens the original" />
+            </a>
+          )
+        )}
       </>
     ),
   };
@@ -532,6 +596,7 @@ export async function itemView(symbol: string, item: string): Promise<ItemView |
   if (kind === "valuation") return methodItem(symbol, key);
   if (kind === "move") return moveItem(symbol, key);
   if (kind === "story") return storyItem(symbol, key);
+  if (kind === "event") return eventItem(symbol, key);
   if (kind === "doc") return docItem(symbol, key);
   if (kind === "src") {
     const p = parseSourceItem(key);
