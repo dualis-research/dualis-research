@@ -3,6 +3,7 @@ import { getJson, isUsSymbol } from "../../http";
 import { BROWSER_HEADERS, companiesHouseNumber, dartCorpCode, isMarket, isTmxSymbol, marketOf, suffixOf, tickerBase } from "../../markets";
 import type { ProfileField } from "./gold";
 import { yahooProfile } from "./yahoo-profile";
+import { wisereport } from "./wisereport";
 
 /** A profile source = how to fetch one ticker + how to read profile fields out of its raw answer. */
 export type ProfileSource = Source & {
@@ -379,4 +380,4 @@ export const fmpLogo: ProfileSource = {
   },
 };
 
-export const PROFILE_SOURCES = [fmp, finnhub, nasdaq, tmx, asx, dart, companiesHouse, yahooProfile, wikidata, wikipedia, fmpLogo, yahoo] as const;
+export const PROFILE_SOURCES = [fmp, finnhub, nasdaq, tmx, asx, dart, companiesHouse, yahooProfile, wisereport, wikidata, wikipedia, fmpLogo, yahoo] as const;

@@ -21,6 +21,7 @@ export const PROFILE_PRIORITY = [
   "fmp",
   "finnhub",
   "yahoo-profile",
+  "wisereport",
   "wikidata",
   "wikipedia",
   "fmp-logo",
