@@ -9,7 +9,7 @@ import { analystTargets, goldMethodValuations, peers, valuationMethods, valuatio
 import type { Db } from "@/db/types";
 import type { Complete } from "@/llm/complete";
 import { testDb } from "@/test/db";
-import { parsePeers, peersDim, readSummary } from "./dimensions/peers";
+import { parsePeers, peersDim, readNaver, readSummary } from "./dimensions/peers";
 import { valuationDim, valuationFactsHash } from "./dimensions/valuation";
 import { methodPrompt, parseMethodAnswer } from "./dimensions/valuation/prompt";
 import { dataAsOf, methodSpec, peerMedian, peerPriced, runScenarios, weighted, type ValuationFacts } from "./dimensions/valuation/methods";
@@ -137,6 +137,13 @@ describe("input hash: a price tick does not re-ask the methods", () => {
   });
 });
 
+describe("a Korean peer's multiples from Naver", () => {
+  it("reads the printed P/E, consensus P/E and P/B, a loss gives none", () => {
+    expect(readNaver({ totalInfos: [{ code: "per", value: "30.06배" }, { code: "cnsPer", value: "27.72배" }, { code: "pbr", value: "3.87배" }, { code: "eps", value: "3,599원" }] })).toEqual({ pe: 30.06, peForward: 27.72, pb: 3.87 });
+    expect(readNaver({ totalInfos: [{ code: "per", value: "N/A" }, { code: "pbr", value: "1,204.50배" }] })).toEqual({ pe: null, peForward: null, pb: null });
+  });
+});
+
 describe("data freshness", () => {
   it("is the latest date the inputs carry (a month = its last day), never when it ran", () => {
     const ran = new Date("2026-11-06T10:00:00Z");
@@ -203,6 +210,8 @@ const fake: Complete = async ({ prompt, system }) => {
 const yahoo = (url: string) => {
   if (url.includes("fc.yahoo.com")) return new Response("", { status: 200, headers: { "set-cookie": "A3=x; path=/" } });
   if (url.includes("getcrumb")) return new Response("crumb1", { status: 200 });
+  // Naver: the Korean peer's P/E on consensus EPS, which Yahoo does not hold here (its trailing P/E 99 loses to Yahoo's 12).
+  if (url.includes("m.stock.naver.com")) return new Response(JSON.stringify({ totalInfos: [{ code: "per", value: "99.00배" }, { code: "cnsPer", value: "14.00배" }] }), { status: 200, headers: { "content-type": "application/json" } });
   const sym = decodeURIComponent(/quoteSummary\/([^?]+)/.exec(url)?.[1] ?? "");
   const body = sym === "042700.KS"
     ? { price: { longName: "Hanmi Semiconductor", currency: "KRW", marketCap: { raw: 9e12 } }, summaryDetail: { trailingPE: { raw: 12 } }, defaultKeyStatistics: { enterpriseToEbitda: { raw: 7 }, priceToBook: { raw: 2.5 } }, financialData: { revenueGrowth: { raw: 0.3 }, ebitdaMargins: { raw: 0.35 } } }
@@ -235,7 +244,7 @@ afterEach(async () => close());
 describe("fair value pyramid", () => {
   it("peers, every method, then the weighted Fair Value with its range and report; same inputs never asked again", async () => {
     await runDimension(db, peersDim, { trigger: "test", ctx: ctx() });
-    expect((await db.select().from(peers).where(eq(peers.symbol, SYMBOL))).map((p) => [p.symbol, p.peerSymbol, p.evEbitda, p.pe, p.pb, p.marketCap, p.revenueGrowth, p.ebitdaMargin])).toEqual([[SYMBOL, "042700.KS", 7, 12, 2.5, 9e12, 0.3, 0.35]]);
+    expect((await db.select().from(peers).where(eq(peers.symbol, SYMBOL))).map((p) => [p.symbol, p.peerSymbol, p.evEbitda, p.pe, p.peForward, p.pb, p.marketCap, p.revenueGrowth, p.ebitdaMargin, p.sources])).toEqual([[SYMBOL, "042700.KS", 7, 12, 14, 2.5, 9e12, 0.3, 0.35, ["claude", "yahoo", "naver"]]]);
     expect((await db.select().from(analystTargets).where(eq(analystTargets.symbol, SYMBOL)))[0]).toMatchObject({ symbol: SYMBOL, low: 35000, mean: 42000, high: 50000, analysts: 2 });
 
     calls = [];
@@ -248,7 +257,7 @@ describe("fair value pyramid", () => {
     expect(calls.slice(5)).toEqual(["weights", "report"]);
     // The model sees the company beside its peers: size, growth, margins.
     expect(prompts[0]).toContain("revenue growth last fiscal year -3.3%, EBITDA margin 24.0%");
-    expect(prompts[0]).toContain("Hanmi Semiconductor (042700.KS): EV/EBITDA 7.0x, P/E 12.0x, forward P/E n/a, P/B 2.5x; market cap 9000.00B KRW, revenue growth 30.0%, EBITDA margin 35.0%");
+    expect(prompts[0]).toContain("Hanmi Semiconductor (042700.KS): EV/EBITDA 7.0x, P/E 12.0x, forward P/E 14.0x, P/B 2.5x; market cap 9000.00B KRW, revenue growth 30.0%, EBITDA margin 35.0%");
     const rows = new Map((await db.select().from(goldMethodValuations)).map((r) => [r.method, r]));
     // Low on its own history (4x); base and high = the peers' median 7x with a 10% discount and a 5% premium.
     const ev0 = rows.get("ev-ebitda")!;
