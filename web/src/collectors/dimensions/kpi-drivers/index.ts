@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, like } from "drizzle-orm";
 import { CANDIDATE_KINDS, driverEvents, eventReadings, KPI_LEVELS, kpiDrivers, priceMoves, type RejectedCandidate, type CandidateKind, type DocCitation, type DriverTests, type GoldDriverEvent, type GoldPriceMove, type KpiEventRow, type KpiLevel, type KpiMeasure, type KpiPeriod } from "@/db/schema/analysis";
 import { documentPages } from "@/db/schema/documents";
 import * as gold from "@/db/schema/gold";
@@ -14,7 +14,7 @@ import { verifyQuote } from "../filing-documents/read";
 import { stripDashes } from "@/llm/dashes";
 import { notesText } from "@/inputs/notes";
 import { analysedSymbols } from "../watchlist";
-import { CHAIN, changeRows, driverTests, eventRows, kpiChange, kpiPeriods, kpiValue, measureKpi, parseFormula, periodEnd, periodWords, type CandidateChange, type JudgedMove } from "./steps";
+import { CHAIN, changeRows, driverTests, eventRows, kpiChange, kpiPeriods, kpiValue, measureKpi, parseFormula, periodEnd, periodWords, verdictRows, type CandidateChange, type JudgedMove } from "./steps";
 import { eventTexts, readEvents, type EventReading } from "./readings";
 import { HISTORY_YEARS } from "@/collectors/history";
 
@@ -49,7 +49,7 @@ export const KPI_YEARS = HISTORY_YEARS;
  */
 export const CANDIDATES_QUESTION = "kpi-candidates@v7";
 /** A policy or industry candidate (no figure): which events carry a change of it, and which way. */
-export const CHANGES_QUESTION = "candidate-changes@v2";
+export const CHANGES_QUESTION = "candidate-changes@v3";
 /** When nothing stored measures the KPI: its value read in each report, the quote checked on its page. */
 export const READ_QUESTION = "kpi-read@v1";
 /** Does an event announce, before its report, figures of the period that report covers (a profit warning)? */
@@ -57,7 +57,7 @@ export const ANNOUNCES_QUESTION = "event-announces@v1";
 /** Which periods' changes matter, and which event first disclosed each (the AI's assessment, never a threshold). */
 export const MOVES_QUESTION = "kpi-moves@v1";
 /** v6 (Kevin 2026-11-25, step B): the two tests on every significant unbiased move, no week verdict; strong | weak | noise. v7 (Thierry 2026-12-05): the day of the event counts first, the week after only when that day was quiet. */
-export const VERDICT_QUESTION = "kpi-verdict@v8";
+export const VERDICT_QUESTION = "kpi-verdict@v9";
 /** A KPI is read over the same 10 years as the events (Thierry 2026-11-26, `HISTORY_YEARS`). */
 export const KPI_HISTORY_YEARS = HISTORY_YEARS;
 /** The verdict's sentence cut to at most 15 words, same meaning (a meta-task on the finished text). v2: v1 echoed its own instruction once (Water Oasis, Hong Kong and Macau revenue). */
@@ -109,23 +109,27 @@ function bestPages(pages: { page: number; text: string }[]): { page: number; tex
 export async function once<T>(db: Db, complete: Complete, kind: string, subjectId: string, key: string, question: string, system: string, prompt: string, parse: (text: string) => Promise<T> | T): Promise<T> {
   const [hit] = await db.select().from(silver.judgments).where(and(eq(silver.judgments.subjectKind, kind), eq(silver.judgments.subjectId, subjectId), eq(silver.judgments.questionKey, key)));
   if (hit) return parse((hit.raw as { text: string }).text);
+  const { r, parsed } = await askParsed(complete, system, prompt, parse);
+  await db.insert(silver.judgments).values({ subjectKind: kind, subjectId, questionKey: key, question, verdict: "answered", probability: 1, citedSentence: null, reason: null, model: r.model, raw: { text: r.text } }).onConflictDoNothing();
+  return parsed;
+}
+
+/** One ask whose answer must parse, with one repair ask. */
+async function askParsed<T>(complete: Complete, system: string, prompt: string, parse: (text: string) => Promise<T> | T): Promise<{ r: Awaited<ReturnType<Complete>>; parsed: T }> {
   let r = await complete({ system, prompt });
-  let parsed: T;
   try {
-    parsed = await parse(r.text);
+    return { r, parsed: await parse(r.text) };
   } catch (err) {
     // One repair ask, like the analysis (Worldex 2026-11-20: a 3-year answer came back as unreadable JSON); a second
     // failure is loud, with the answer's size and end so the cause shows (cut off, or an unescaped quote).
     const first = (err as Error).message;
     r = await complete({ system, prompt: `${prompt}\n\nYour previous answer could not be read (${first.slice(0, 200)}). Answer again with valid JSON only: escape every double quote inside a string, keep each why short.` });
     try {
-      parsed = await parse(r.text);
+      return { r, parsed: await parse(r.text) };
     } catch (again) {
       throw new Error(`${(again as Error).message.slice(0, 200)} (answer ${r.text.length} chars, ends: ${JSON.stringify(r.text.slice(-120))})`);
     }
   }
-  await db.insert(silver.judgments).values({ subjectKind: kind, subjectId, questionKey: key, question, verdict: "answered", probability: 1, citedSentence: null, reason: null, model: r.model, raw: { text: r.text } }).onConflictDoNothing();
-  return parsed;
 }
 
 const releasesText = (rs: Release[]) => rs.map((r) => [`${r.label} ${r.day}: ${r.title}`, ...r.pages.map((p) => `  [${r.label} page ${p.page}]\n${p.text}`)].join("\n")).join("\n\n");
@@ -153,7 +157,7 @@ export const READ_SYSTEM = [
 export const VERDICT_SYSTEM = [
   "You give the confidence level of ONE hypothesis for a small-cap long/short analyst: « this Price Driver Candidate (a company KPI, a policy or a qualitative industry fact) is a Price Driver of this stock ».",
   "You read ONLY what you are given. The price is always read with its own market taken out (the unbiased move). An event's price reaction is read in two steps, as the analyst does: first THE DAY OF, the first trading day after the event came out (the next session when it came out after the close): a move that day at least twice the stock's usual 1-day move is significant and counts alone, whatever the following days did (they may have sold off for another reason). Only when that day was quiet, THE WEEK AFTER (up to 5 trading days from that day, cut short before another company event that itself moved the price): at least twice its usual move over as many days is significant, a late reaction of the market. Every significant unbiased move is a real move of the price: none is set aside as market or macro.",
-  "The table lists every event of 10 years (results release, news, filing): whether the candidate changed significantly then (a KPI: its change on the same period a year earlier, judged big enough to matter, at the event that first disclosed it; a policy, an industry fact or a competitor: the event carries a change of it), the unbiased price move on the day of and over the week after, and the result: confirms (the candidate changed and the price made a significant move on it the expected way), quiet (it changed, the price made no significant move), opposite (it changed, the price made a significant move the other way), other cause (a significant move, the candidate did not change: never against it).",
+  "The table lists, over 10 years, every results release, every other event (news, filing) on which the candidate changed or the price made a significant move, and the company's own events of the 4 months before each change (what may have made it known beforehand); every other event is left out: whether the candidate changed significantly then (a KPI: its change on the same period a year earlier, judged big enough to matter, at the event that first disclosed it; a policy, an industry fact or a competitor: the event carries a change of it), the unbiased price move on the day of and over the week after, and the result: confirms (the candidate changed and the price made a significant move on it the expected way), quiet (it changed, the price made no significant move), opposite (it changed, the price made a significant move the other way), other cause (a significant move, the candidate did not change: never against it).",
   "Then the two tests. A) each significant change of the candidate: did the price make a significant unbiased move on it (the day of, else the week after), the expected way? A quiet moment and an opposite one are two different facts: an opposite move is evidence against the candidate; a quiet one often only means the change was already known or expected (a profit alert, a trading update or guidance weeks before, a trend the previous report showed), so read the events before it. B) each significant 1-week move of the stock: did the candidate change at an event of that move? A candidate that explains several moves is worth more; moves it does not explain only mean other drivers exist, never against it.",
   "level: decide it yourself, as the analyst would, never by counting. Weigh each moment: how big the change was, how clear the price move was, whether the event's title says another fact moved the price, how recent it is. A small cap's price is noisy: one opposite moment can be noise. When the price made large, clear moves the expected way on a good share of the changes, the market trades on it, even when other changes passed quietly. strong = the market clearly trades the stock on this candidate; weak = it does sometimes, or the evidence is thin; noise = it does not.",
   "reason = ONE plain sentence, at most 15 words, a reader understands at once: how the stock reacts to this candidate. When some moments went against it, the same sentence says whether that is normal (another fact moved the price those days) or a real doubt. No dates, no list of figures, no labels.",
@@ -197,35 +201,68 @@ export function parseRejected(text: string, labels: Map<string, string>): Map<st
 export const CHANGES_SYSTEM = [
   "You read a company's events of 10 years (results releases, news, filings) for an equity analyst, about ONE candidate price driver that is not a figure of the company: a policy, a qualitative industry fact, or a named competitor (its results, a material fact about it). Some events come with one sentence of what they say (« Says: »).",
   "For each event that carries a CHANGE of that candidate (it is passed, dropped, eased, tightened, starts, ends, gets clearly better or worse), say which way: up = more favourable to the company, down = less. An event that only mentions it, or repeats what was known, carries no change: leave it out. Never use the share price.",
+  "When changes already read in earlier events are listed first, they are what is known: only the events listed after them are yours to read, and one that repeats a known change carries none.",
   "why = at most 12 words: what changed.",
   "No em dash. JSON only, no prose, no code fence:",
   '{"changes": [{"event": "E4", "change": "up" | "down", "why": string}]}',
 ].join("\n");
 
-/** A policy or industry candidate: one stored reading of which events change it (titles only, never the price). `notes` = Thierry's inputs, in the prompt, outside the key. */
+type StoredChanges = { read: string[]; changes: { id: string; up: boolean; why: string | null }[] };
+/** How many events one ask reads. */
+const CHANGES_BATCH = 800;
+
+/**
+ * A policy, industry or competitor candidate: which events change it (titles and what they say, never the price).
+ * Each event is read ONCE per candidate: a run asks only the events no stored answer read yet, with the changes already
+ * found as what is known. Before, every event of 10 years went into one ask keyed on all of them, so one new headline
+ * asked each candidate again with 1,200 lines (2026-12-11). `notes` = Thierry's inputs, in the prompt, outside the key.
+ */
 export async function judgeChanges(db: Db, complete: Complete, symbol: string, company: string, k: KpiCandidate, events: GoldDriverEvent[], notes: string | null = null, readings: Map<string, EventReading> = new Map()): Promise<Map<string, CandidateChange>> {
-  const lines = events.map((e, i) => `E${i + 1} ${e.day} ${kindWord(e)}: ${e.title.replace(/\s+/g, " ")}${readings.has(e.id) ? ` Says: ${readings.get(e.id)!.summary}` : ""}`);
-  const ids = new Map(events.map((e, i) => [`E${i + 1}`, e.id]));
-  const found = await once(
-    db,
-    complete,
-    "candidate-changes",
-    `${symbol}:${k.name}`,
-    `${CHANGES_QUESTION}:${fnv(`${k.name}|${k.kind}|${lines.join("\n")}`)}`,
-    `${CHANGES_QUESTION}: when did « ${k.name} » change for ${symbol}?`,
-    CHANGES_SYSTEM,
-    [`Company: ${company}`, `Candidate (${k.kind}): ${k.name}. ${k.why}`, "", "Every event, oldest first:", lines.join("\n"), ...withNotes(notes)].join("\n"),
-    (text) => {
-      const obj = JSON.parse(firstJsonObject(text)) as { changes?: unknown };
-      if (!Array.isArray(obj.changes)) throw new Error(`kpi-drivers: changes answer has no changes array: ${text.slice(0, 200)}`);
-      return (obj.changes as Record<string, unknown>[]).flatMap((c) => {
-        const id = ids.get(String(c.event));
-        if (!id || (c.change !== "up" && c.change !== "down")) return [];
-        return [{ id, up: c.change === "up", why: typeof c.why === "string" && c.why.trim() ? stripDashes(c.why.trim()) : null }];
-      });
-    },
-  );
-  return new Map(found.map((c) => [c.id, { up: c.up, why: c.why }]));
+  const subjectId = `${symbol}:${k.name}`;
+  const prefix = `${CHANGES_QUESTION}:${fnv(`${k.name}|${k.kind}`)}:`;
+  const stored = await db
+    .select({ raw: silver.judgments.raw })
+    .from(silver.judgments)
+    .where(and(eq(silver.judgments.subjectKind, "candidate-changes"), eq(silver.judgments.subjectId, subjectId), like(silver.judgments.questionKey, `${prefix}%`)));
+  const read = new Set<string>();
+  const changes = new Map<string, CandidateChange>();
+  for (const row of stored) {
+    const raw = row.raw as StoredChanges;
+    for (const id of raw.read) read.add(id);
+    for (const c of raw.changes) changes.set(c.id, { up: c.up, why: c.why });
+  }
+  const byId = new Map(events.map((e) => [e.id, e]));
+  const fresh = events.filter((e) => !read.has(e.id));
+  for (let at = 0; at < fresh.length; at += CHANGES_BATCH) {
+    const batch = fresh.slice(at, at + CHANGES_BATCH);
+    const lines = batch.map((e, i) => `E${i + 1} ${e.day} ${kindWord(e)}: ${e.title.replace(/\s+/g, " ")}${readings.has(e.id) ? ` Says: ${readings.get(e.id)!.summary}` : ""}`);
+    const ids = new Map(batch.map((e, i) => [`E${i + 1}`, e.id]));
+    const known = [...changes]
+      .flatMap(([id, c]) => (byId.has(id) ? [{ e: byId.get(id)!, c }] : []))
+      .sort((a, b) => a.e.day.localeCompare(b.e.day))
+      .map(({ e, c }) => `${e.day} ${kindWord(e)}: ${e.title.replace(/\s+/g, " ")} (${c.up ? "up" : "down"}${c.why ? `: ${c.why}` : ""})`);
+    const { r, parsed } = await askParsed(
+      complete,
+      CHANGES_SYSTEM,
+      [`Company: ${company}`, `Candidate (${k.kind}): ${k.name}. ${k.why}`, "", ...(known.length ? ["Changes of it already read in earlier events, oldest first:", ...known, ""] : []), known.length ? "The events to read, oldest first:" : "Every event, oldest first:", lines.join("\n"), ...withNotes(notes)].join("\n"),
+      (text) => {
+        const obj = JSON.parse(firstJsonObject(text)) as { changes?: unknown };
+        if (!Array.isArray(obj.changes)) throw new Error(`kpi-drivers: changes answer has no changes array: ${text.slice(0, 200)}`);
+        return (obj.changes as Record<string, unknown>[]).flatMap((c) => {
+          const id = ids.get(String(c.event));
+          if (!id || (c.change !== "up" && c.change !== "down")) return [];
+          return [{ id, up: c.change === "up", why: typeof c.why === "string" && c.why.trim() ? stripDashes(c.why.trim()) : null }];
+        });
+      },
+    );
+    const raw: StoredChanges = { read: batch.map((e) => e.id), changes: parsed };
+    await db
+      .insert(silver.judgments)
+      .values({ subjectKind: "candidate-changes", subjectId, questionKey: `${prefix}${fnv(raw.read.join(","))}`, question: `${CHANGES_QUESTION}: when did « ${k.name} » change for ${symbol}?`, verdict: "answered", probability: 1, citedSentence: null, reason: null, model: r.model, raw })
+      .onConflictDoNothing();
+    for (const c of parsed) changes.set(c.id, { up: c.up, why: c.why });
+  }
+  return changes;
 }
 
 /** A KPI read in the reports: one value per report that prints it, kept only when its quote is printed on its page. */
@@ -456,7 +493,7 @@ async function verdictOf(db: Db, complete: Complete, symbol: string, k: KpiCandi
     `${VERDICT_QUESTION}:${fnv(`${k.name}|${k.kind}|${k.expected}|${table}|${tests}`)}`,
     `${VERDICT_QUESTION}: does « ${k.name} » move ${symbol}?`,
     VERDICT_SYSTEM,
-    [`Candidate (${k.kind}): ${k.name}. When it goes up, the share price should go ${k.expected}.`, "", `Every event of the last ${KPI_YEARS} years, oldest first:`, table, "", "The two tests:", tests, ...withNotes(notes)].join("\n"),
+    [`Candidate (${k.kind}): ${k.name}. When it goes up, the share price should go ${k.expected}.`, "", `The events of the last ${KPI_YEARS} years that bear on it, oldest first:`, table, "", "The two tests:", tests, ...withNotes(notes)].join("\n"),
     parseVerdict,
   );
   // The judge writes ~25 words against a 15-word ask (2026-11-23): a second call shortens the finished sentence.
@@ -544,7 +581,7 @@ export async function judgeKpis(db: Db, complete: Complete, symbol: string): Pro
       const changes = await judgeChanges(db, complete, symbol, company, k, events, notes, readings);
       const rows = changeRows(events, changes, k.expected, moves);
       const tests = driverTests(rows, windowMoves);
-      const verdict = await verdictOf(db, complete, symbol, k, tableText(rows, null, [], bench), testsText(tests, rows, windowMoves), notes);
+      const verdict = await verdictOf(db, complete, symbol, k, tableText(verdictRows(rows, events), null, [], bench), testsText(tests, rows, windowMoves), notes);
       const last = [...rows].reverse().find((r) => r.kpiMoved === true);
       drivers.push({ ...k, ...verdict, measure: null, periods: [], rows, tests, direction: last ? (last.changeUp ? "up" : "down") : null });
       continue;
@@ -574,7 +611,7 @@ export async function judgeKpis(db: Db, complete: Complete, symbol: string): Pro
     const rows = eventRows(events, periods, k.expected, moves);
     // Step B: the confidence, from the table and the two tests.
     const tests = driverTests(rows, windowMoves);
-    const verdict = await verdictOf(db, complete, symbol, k, tableText(rows, measured?.measure ?? null, periods, bench), testsText(tests, rows, windowMoves), notes);
+    const verdict = await verdictOf(db, complete, symbol, k, tableText(verdictRows(rows, events), measured?.measure ?? null, periods, bench), testsText(tests, rows, windowMoves), notes);
     const last = [...periods].reverse().find((p) => p.change !== null);
     drivers.push({ ...k, ...verdict, measure: measured?.measure ?? null, periods, rows, tests, direction: last ? (last.change! >= 0 ? "up" : "down") : null });
   }
