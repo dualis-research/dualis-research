@@ -685,6 +685,8 @@ export type RejectedCandidate = { name: string; why: string };
  * its headline only (`title`), and the candidates step A set aside for it. The candidates it kept are the ones whose
  * `found_in` names the event. Written by `kpi-drivers`, a ticker's rows replaced each run. id = the `gold.driver_events` id.
  */
+export const EVENT_ABOUT = ["company", "industry", "unrelated"] as const;
+export type EventAbout = (typeof EVENT_ABOUT)[number];
 export const eventReadings = gold.table(
   "event_readings",
   {
@@ -693,6 +695,8 @@ export const eventReadings = gold.table(
     summary: text("summary").notNull(),
     basis: text("basis").$type<"text" | "title">().notNull(),
     rejected: jsonb("rejected").$type<RejectedCandidate[]>().notNull().default([]),
+    /** News only: what it is about (`event-about@v1`); `unrelated` = a page the search tied to the ticker that says nothing of the company or its industry, hidden from every list. Null = not judged (a release, a filing, or not yet). */
+    about: text("about").$type<EventAbout>(),
     rebuiltAt,
   },
   (t) => [index("gold_event_readings_symbol").on(t.symbol)],

@@ -10,7 +10,7 @@ import type { Complete } from "@/llm/complete";
 import { testDb } from "@/test/db";
 import { NO_REACTION, reversal, seedNote, setReversal } from "@/test/price-drivers";
 import type { StoredSeries } from "./dimensions/analysis/series";
-import { readEvents } from "./dimensions/kpi-drivers/readings";
+import { aboutEvents, readEvents } from "./dimensions/kpi-drivers/readings";
 import type { GoldDriverEvent } from "@/db/schema/analysis";
 import { driverTests, eventRows, judgeChanges, kpiPeriods, verdictRows, VERDICT_SYSTEM, kpiSource, measureKpi, parseCandidates, parseFormula, promoteKpis, type KpiPayload } from "./dimensions/kpi-drivers";
 import { tradingDayOf } from "./markets";
@@ -209,6 +209,22 @@ describe("every event gets its sentence: the quiet ones a few calls a run (Kevin
     // The two read by the first run are never asked again.
     expect(asked).toEqual([2, 2, 1]);
   });
+  it("sorts each news item once as company, industry or unrelated, on the sentence read", async () => {
+    const ev = (id: string, kind: string, title: string) => ({ ...NO_REACTION, id: `${SYMBOL}|${kind}:${id}`, symbol: SYMBOL, kind, sourceId: id, day: "2026-12-05", title, url: null, scope: "company" }) as unknown as GoldDriverEvent;
+    const events = [ev("a", "news", "Rollins Inc (RLS.DE) balance sheet"), ev("b", "news", "Water Oasis profit doubles"), ev("c", "filing", "Monthly return")];
+    const readings = new Map(events.map((e) => [e.id, { summary: `Says ${e.title}`, basis: "title" as const }]));
+    let calls = 0;
+    const complete: Complete = async ({ prompt }) => {
+      calls++;
+      // Only the news: a filing is the company's own.
+      expect(prompt).not.toContain("Monthly return");
+      return { text: JSON.stringify({ events: [{ event: "E1", about: "unrelated" }, { event: "E2", about: "company" }] }), model: "fake" };
+    };
+    const first = await aboutEvents(db, complete, "Water Oasis", events, readings);
+    expect([...first]).toEqual([[events[0].id, "unrelated"], [events[1].id, "company"]]);
+    expect((await aboutEvents(db, complete, "Water Oasis", events, readings)).size).toBe(2);
+    expect(calls).toBe(1);
+  });
 });
 
 describe("steps A and B end to end on the stored events and moves", () => {
@@ -287,6 +303,11 @@ describe("steps A and B end to end on the stored events and moves", () => {
           }),
           model: "fake",
         };
+      }
+      if (system.startsWith("You sort the news")) {
+        // What each news item is about, on its sentence: none is hidden here.
+        const labels = [...prompt.matchAll(/^(E\d+) /gm)];
+        return { text: JSON.stringify({ events: labels.map((m) => ({ event: m[1], about: "industry" })) }), model: "fake" };
       }
       if (system.startsWith("You read the events of a listed company")) {
         // One sentence per event: a release from its pages, the others from their headline (no text stored here).
@@ -376,7 +397,7 @@ describe("steps A and B end to end on the stored events and moves", () => {
     await promoteKpis(db, [{ id: "c", subject: SYMBOL, error: null, payload: { ...payload, drivers: payload.drivers }, fetchedAt: new Date() } as never]);
     const again = await db.select().from(kpiDrivers).orderBy(asc(kpiDrivers.rank));
     expect(again.map((k) => [k.level, k.signal, k.reversal?.why ?? null])).toEqual([["weak", "weak", "The margin is turning up."], ["none", null, null], ["weak", "weak", "The margin is turning up."]]);
-    expect((await db.select().from(silver.judgments)).map((j) => j.subjectKind).sort()).toEqual(["candidate-changes", "event-announces", "event-announces", "event-reading", "event-reading", "event-reading", "event-reading", "kpi-candidates", "kpi-moves", "kpi-read", "kpi-read", "kpi-reason", "kpi-reason", "kpi-reason", "kpi-verdict", "kpi-verdict", "kpi-verdict"]);
+    expect((await db.select().from(silver.judgments)).map((j) => j.subjectKind).sort()).toEqual(["candidate-changes", "event-about", "event-announces", "event-announces", "event-reading", "event-reading", "event-reading", "event-reading", "kpi-candidates", "kpi-moves", "kpi-read", "kpi-read", "kpi-reason", "kpi-reason", "kpi-reason", "kpi-verdict", "kpi-verdict", "kpi-verdict"]);
   });
 
   it("measures each stock against its OWN market's index", () => {

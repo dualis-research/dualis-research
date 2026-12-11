@@ -540,6 +540,13 @@
       "when": 1796645698829,
       "tag": "0076_story_rationale",
       "breakpoints": true
+    },
+    {
+      "idx": 77,
+      "version": "7",
+      "when": 1796998734368,
+      "tag": "0077_event_about",
+      "breakpoints": true
     }
   ]
 }
