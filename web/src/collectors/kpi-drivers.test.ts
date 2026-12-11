@@ -10,6 +10,8 @@ import type { Complete } from "@/llm/complete";
 import { testDb } from "@/test/db";
 import { NO_REACTION, reversal, seedNote, setReversal } from "@/test/price-drivers";
 import type { StoredSeries } from "./dimensions/analysis/series";
+import { readEvents } from "./dimensions/kpi-drivers/readings";
+import type { GoldDriverEvent } from "@/db/schema/analysis";
 import { driverTests, eventRows, judgeChanges, kpiPeriods, verdictRows, VERDICT_SYSTEM, kpiSource, measureKpi, parseCandidates, parseFormula, promoteKpis, type KpiPayload } from "./dimensions/kpi-drivers";
 import { tradingDayOf } from "./markets";
 import { marketReactionSource, promoteMarketReactions } from "./dimensions/market-reaction";
@@ -181,6 +183,31 @@ describe("step B: a candidate with no figure reads each event once (2026-12-11: 
     expect(prompts[1]).toContain("The events to read, oldest first:\nE1 2025-02-01 News: Licence rule eased");
     expect(prompts[1]).not.toContain("Shop opens");
     expect([...two].map(([id, c]) => [id.split(":")[1], c.up])).toEqual([["b", false], ["c", true]]);
+  });
+});
+
+describe("every event gets its sentence: the quiet ones a few calls a run (Kevin 2026-12-11, « still no summary »)", () => {
+  let db: Db;
+  let close: () => Promise<void>;
+  beforeEach(async () => {
+    ({ db, close } = await testDb());
+  });
+  afterEach(() => close());
+  it("stops at the calls allowed, keeps what is read, and the next run reads the rest", async () => {
+    const quiet = Array.from({ length: 5 }, (_, i) => ({ ...NO_REACTION, id: `${SYMBOL}|news:q${i}`, symbol: SYMBOL, kind: "news", sourceId: `q${i}`, day: `2026-12-0${5 - i}`, title: `Headline ${i}`, url: null, scope: "industry" }) as unknown as GoldDriverEvent);
+    const asked: number[] = [];
+    const complete: Complete = async ({ prompt }) => {
+      const n = (prompt.match(/^E\d+ /gm) ?? []).length;
+      asked.push(n);
+      return { text: JSON.stringify({ events: Array.from({ length: n }, (_, j) => ({ event: `E${j + 1}`, summary: `Says ${j + 1}` })) }), model: "fake" };
+    };
+    const first = await readEvents(db, complete, "Water Oasis", quiet, new Map(), { batch: 2, maxCalls: 1 });
+    expect([...first.keys()]).toEqual([quiet[0].id, quiet[1].id]);
+    expect(first.get(quiet[0].id)).toEqual({ summary: "Says 1", basis: "title" });
+    const second = await readEvents(db, complete, "Water Oasis", quiet, new Map(), { batch: 2, maxCalls: 5 });
+    expect(second.size).toBe(5);
+    // The two read by the first run are never asked again.
+    expect(asked).toEqual([2, 2, 1]);
   });
 });
 

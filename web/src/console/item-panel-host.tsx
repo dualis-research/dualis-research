@@ -16,9 +16,12 @@ export function ItemPanelHost({
   shown,
   competing,
   initial,
+  itemPath,
 }: {
   symbol: string;
   base: string;
+  /** Set on a page that shows the analysis in a panel (Signals): the ticker's Analysis page, whose item links open here. */
+  itemPath?: string;
   shown: "long" | "short" | null;
   competing: boolean;
   initial: { item: string; thesis: string | null; view: PanelView | null } | null;
@@ -33,9 +36,9 @@ export function ItemPanelHost({
   const key = `${item}|${thesisParam ?? ""}`;
 
   useEffect(() => {
-    setItemPage({ pathname: new URL(base, window.location.href).pathname, symbol, shown, competing });
+    setItemPage({ pathname: new URL(base, window.location.href).pathname, symbol, shown, competing, itemPath });
     return () => setItemPage(null);
-  }, [base, symbol, shown, competing]);
+  }, [base, symbol, shown, competing, itemPath]);
 
   useEffect(() => {
     if (!item || isInitial) return;

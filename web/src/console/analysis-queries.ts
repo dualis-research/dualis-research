@@ -146,6 +146,11 @@ export async function getStoryEpisode(id: string) {
   return { episode: await withBold(episode), moves, events };
 }
 
+/** One event of a ticker (its panel). */
+export async function getDriverEvent(id: string) {
+  return (await getDb().select().from(driverEvents).where(eq(driverEvents.id, id)))[0] ?? null;
+}
+
 export async function getPriceMove(id: string) {
   const db = getDb();
   const [[move], events] = await Promise.all([db.select().from(priceMoves).where(eq(priceMoves.id, id)), db.select().from(driverEvents).where(eq(driverEvents.moveId, id)).orderBy(asc(driverEvents.day), asc(driverEvents.id))]);

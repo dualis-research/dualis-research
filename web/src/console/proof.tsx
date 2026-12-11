@@ -19,7 +19,7 @@ import { MovesChart } from "./moves-chart";
 import { StoryChart, StoryList } from "./story-chart";
 import { Rich } from "./rich";
 import { ROW_LINK } from "./row-shade";
-import { Sourced, SourcedFigure, sourceItemId } from "./sourced";
+import { Sourced, SourcedFigure } from "./sourced";
 
 /**
  * The analysis of a stock, exactly the five steps of docs/architecture.md (Kevin 2026-11-25) in their order, each
@@ -47,12 +47,28 @@ const pct = (x: number | null) => (x === null ? "–" : `${x >= 0 ? "+" : ""}${(
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const trusted = (k: Pick<GoldKpiDriver, "level">) => k.level === "strong" || k.level === "weak";
 
-/** An event's title, one click on it opens its source: the report's pages for a release, else the publisher's or registry's page. */
-export function EventTitle({ symbol, e }: { symbol: string; e: Pick<GoldDriverEvent, "kind" | "sourceId" | "title" | "day" | "url"> }) {
-  const title = decodeEntities(e.title.replace(/\s+/g, " "));
-  if (e.kind === "release") return <Sourced symbol={symbol} item={docItemId(e.sourceId, 1)}>{title}</Sourced>;
-  if (e.url && /^https:\/\//.test(e.url)) return <Sourced symbol={symbol} item={sourceItemId({ l: title, d: e.day, s: [], u: e.url })}>{title}</Sourced>;
-  return <>{title}</>;
+/** An event's title as plain words: the ROW opens the event's panel (`event:<id>`), never a link on the text (Kevin 2026-12-11: underlined words read as « this opens the URL »). */
+export const eventTitle = (title: string) => decodeEntities(title.replace(/\s+/g, " "));
+
+type RowEvent = Pick<GoldDriverEvent, "kind" | "sourceId" | "title" | "day"> & { scope?: string | null };
+
+/**
+ * One event as a row, the same on every list and panel (Kevin 2026-12-11, the look of the stock story's rows): shaded,
+ * a caret at its end, the whole row opening the event's panel (what it says, the price after it, its source).
+ */
+export function EventRow({ symbol, id, e, industry, readings, candidates = false, children }: { symbol: string; id: string; e: RowEvent; industry?: Set<string>; readings?: Readings; candidates?: boolean; children?: React.ReactNode }) {
+  return (
+    <Link href={itemHref(symbol, `event:${id}`)} scroll={false} className={`-mx-2 my-0.5 grid grid-cols-[6.5rem_5.5rem_1fr_auto] items-baseline gap-x-3 rounded-md px-2 py-1.5 text-sm ${ROW_LINK}`}>
+      <span className="tabular text-kumo-subtle">{day(e.day)}</span>
+      <EventKind e={e} industry={industry} />
+      <span className="flex min-w-0 flex-col gap-0.5 text-kumo-default">
+        <span>{eventTitle(e.title)}</span>
+        <EventReading id={id} readings={readings} candidates={candidates} />
+        {children}
+      </span>
+      <span aria-hidden className="text-kumo-subtle">›</span>
+    </Link>
+  );
 }
 
 /**
@@ -71,18 +87,11 @@ export function EventKind({ e, industry }: { e: Pick<GoldDriverEvent, "kind" | "
   );
 }
 
-/** One event on a panel list: its day, its kind, its title (one click to its source), then what the AI read in it. */
+/** One event on a panel list: its day, its kind, its title, then what the AI read in it; the row opens the event. */
 export function EventLine({ symbol, e, readings, candidates = false }: { symbol: string; e: GoldDriverEvent; readings?: Readings; candidates?: boolean }) {
   return (
-    <li className="flex flex-col gap-0.5 border-b border-kumo-hairline py-2 text-sm text-kumo-default last:border-b-0">
-      <span className="flex flex-wrap items-baseline gap-x-2">
-        <span className="tabular text-kumo-subtle">{day(e.day)}</span>
-        <EventKind e={e} />
-        <span className="min-w-0">
-          <EventTitle symbol={symbol} e={e} />
-        </span>
-      </span>
-      <EventReading id={e.id} readings={readings} candidates={candidates} />
+    <li>
+      <EventRow symbol={symbol} id={e.id} e={e} readings={readings} candidates={candidates} />
     </li>
   );
 }
@@ -166,7 +175,7 @@ export function EventReading({ id, readings, candidates = false }: { id: string;
     <span className="flex flex-col gap-0.5 text-kumo-subtle">
       <span>
         {r.summary}
-        {r.basis === "title" && <span className="ml-1.5 rounded-sm bg-kumo-tint px-1 text-[11px]">Headline only: its text could not be read</span>}
+        {r.basis === "title" && <span className="ml-1.5 rounded-sm bg-kumo-tint px-1 text-[11px]">Headline only</span>}
       </span>
       {kept.length > 0 && <span>{`Candidates: ${kept.join(", ")}`}</span>}
       {candidates && r.rejected.length > 0 && <span>{`Set aside: ${r.rejected.map((x) => `${x.name} (${x.why})`).join(" · ")}`}</span>}
@@ -178,15 +187,8 @@ function EventList({ symbol, events, industry, readings }: { symbol: string; eve
   return (
     <ul className="flex flex-col">
       {[...events].reverse().map((e) => (
-        <li key={e.id} className="grid grid-cols-[6.5rem_5.5rem_1fr] gap-3 border-b border-kumo-hairline py-2 text-sm last:border-b-0">
-          <span className="tabular text-kumo-subtle">{day(e.day)}</span>
-          <EventKind e={e} industry={industry} />
-          <span className="flex min-w-0 flex-col gap-0.5 text-kumo-default">
-            <span>
-              <EventTitle symbol={symbol} e={e} />
-            </span>
-            <EventReading id={e.id} readings={readings} />
-          </span>
+        <li key={e.id}>
+          <EventRow symbol={symbol} id={e.id} e={e} industry={industry} readings={readings} />
         </li>
       ))}
     </ul>
@@ -207,15 +209,8 @@ function WeekEvents({ symbol, arrows, industry, readings }: { symbol: string; ar
           {a.events.length ? (
             <ul className="flex flex-col gap-0.5 text-kumo-default">
               {a.events.map((e) => (
-                <li key={e.id} className="flex flex-col gap-0.5">
-                  <span className="flex flex-wrap items-baseline gap-x-2">
-                    <span className="tabular text-kumo-subtle">{day(e.day)}</span>
-                    <EventKind e={e} industry={industry} />
-                    <span className="min-w-0">
-                      <EventTitle symbol={symbol} e={e} />
-                    </span>
-                  </span>
-                  <EventReading id={e.id} readings={readings} candidates />
+                <li key={e.id}>
+                  <EventRow symbol={symbol} id={e.id} e={e} industry={industry} readings={readings} candidates />
                 </li>
               ))}
             </ul>
@@ -292,12 +287,9 @@ function TestRow({ symbol, k, r, arrows, outcome, readings }: { symbol: string; 
         {outcome}
       </span>
       {r.kpiWhy && <span className="text-kumo-default"><Rich text={r.kpiWhy} /></span>}
-      <span className="text-kumo-default">
-        {`${KIND[r.kind]}: `}
-        <EventTitle symbol={symbol} e={r} />
-      </span>
-      <EventReading id={r.eventId} readings={readings} />
-      <span className="text-kumo-subtle">{`${priceWords(r)}${a ? ` · move ${a.n}` : ""}`}</span>
+      <EventRow symbol={symbol} id={r.eventId} e={r} readings={readings}>
+        <span className="text-kumo-subtle">{`${priceWords(r)}${a ? ` · move ${a.n}` : ""}`}</span>
+      </EventRow>
     </li>
   );
 }
@@ -351,7 +343,7 @@ export function ConfidenceBody({ symbol, k, arrows, readings }: { symbol: string
                           <span key={r.eventId}>
                             <ChangeWords symbol={symbol} k={k} r={r} />
                             {" · "}
-                            <EventTitle symbol={symbol} e={r} />
+                            <Link href={itemHref(symbol, `event:${r.eventId}`)} scroll={false} className={`rounded-sm px-1 py-0.5 ${ROW_LINK}`}>{`${eventTitle(r.title)} ›`}</Link>
                           </span>
                         ))}
                       </span>
@@ -424,9 +416,8 @@ export function ReversalBody({ symbol, k }: { symbol: string; k: GoldKpiDriver }
           {r.leading.events.length > 0 && (
             <ul className="flex flex-col">
               {r.leading.events.map((e) => (
-                <li key={e.id} className="border-b border-kumo-hairline py-2 text-sm text-kumo-default last:border-b-0">
-                  {`${day(e.day)} · ${KIND[e.kind]}: `}
-                  <EventTitle symbol={symbol} e={e} />
+                <li key={e.id}>
+                  <EventRow symbol={symbol} id={e.id} e={e} />
                 </li>
               ))}
             </ul>

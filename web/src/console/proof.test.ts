@@ -175,6 +175,9 @@ describe("step F, the story of the stock, last (Thierry 2026-11-26)", async () =
     expect(html).toContain("1 episode");
     expect(html).toContain("Profit warning on mainland stores");
     expect(html).toContain(`?item=${encodeURIComponent(`story:${S}:2024-05-13`)}`);
+    // An event is a row that opens its own panel, never an underlined title opening a bare source (Kevin 2026-12-11).
+    expect(html).toContain(`?item=${encodeURIComponent("event:")}`);
+    expect(html).not.toContain(encodeURIComponent('src:{"l"'));
   });
   it("says so when the story is not told yet", () => {
     const html = renderToStaticMarkup(createElement(ProofView, { symbol: S, data: { ...data, story: [] } }));
