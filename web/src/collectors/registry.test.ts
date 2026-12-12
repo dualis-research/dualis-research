@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DIMENSIONS, GROWTH_DIMENSIONS, ON_DEMAND_DIMENSIONS, dimensionsFor } from "./registry";
+import { DIMENSIONS, GROWTH_DIMENSIONS, ON_DEMAND_DIMENSIONS, blocksFor, dimensionsFor, stagesFor } from "./registry";
 
 describe("collect groups", () => {
   it("core = every dimension but Growth/content; growth = those; both cover all", () => {
@@ -9,6 +9,20 @@ describe("collect groups", () => {
     expect(core).not.toContain("substack-network");
     expect([...core, ...dimensionsFor("growth").map((d) => d.name), ...ON_DEMAND_DIMENSIONS].sort()).toEqual(DIMENSIONS.map((d) => d.name).sort());
     expect(dimensionsFor("financials").map((d) => d.name)).toEqual(["financials"]);
+  });
+
+  it("steps A to F run one ticker at a time, each from A to F (Kevin 2026-12-12); what shared their stages runs once after", () => {
+    const blocks = blocksFor(stagesFor(dimensionsFor("from:market-reaction"))).map((b) => [b.kind, b.dimensions.map((d) => d.name)]);
+    expect(blocks.slice(0, 6)).toEqual([
+      ["stage", ["market-reaction"]],
+      ["stage", ["event-texts"]],
+      ["tickers", ["kpi-drivers", "analysis", "kpi-reversal", "signals", "stock-story"]],
+      ["stage", ["signal-alerts"]],
+      ["stage", ["emphasis"]],
+      ["stage", ["event-summaries"]],
+    ]);
+    // A run naming some steps only keeps their order.
+    expect(blocksFor(stagesFor(dimensionsFor("peers,analysis,signals"))).map((b) => [b.kind, b.dimensions.map((d) => d.name)])).toEqual([["stage", ["peers"]], ["tickers", ["analysis", "signals"]]]);
   });
 
   it("x-publish posts for real: only when named, never in all / core / growth", () => {
