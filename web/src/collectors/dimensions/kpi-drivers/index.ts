@@ -15,7 +15,7 @@ import { stripDashes } from "@/llm/dashes";
 import { notesText } from "@/inputs/notes";
 import { analysedSymbols } from "../watchlist";
 import { CHAIN, changeRows, driverTests, eventRows, kpiChange, kpiPeriods, kpiValue, measureKpi, parseFormula, periodEnd, periodWords, verdictRows, type CandidateChange, type JudgedMove } from "./steps";
-import { aboutEvents, eventTexts, QUIET_BATCH, quietReadCalls, readEvents, type EventReading } from "./readings";
+import { aboutEvents, eventTexts, readEvents, type EventReading } from "./readings";
 import { HISTORY_YEARS } from "@/collectors/history";
 
 export * from "./steps";
@@ -515,13 +515,18 @@ async function verdictOf(db: Db, complete: Complete, symbol: string, k: KpiCandi
   return verdict;
 }
 
+/** The company as every prompt of steps A and B names it: symbol, name, industry, description. */
+export async function companyLine(db: Db, symbol: string): Promise<string> {
+  const [profile] = await db.select().from(gold.companyProfiles).where(eq(gold.companyProfiles.symbol, symbol));
+  return `${symbol}${profile?.name ? ` (${profile.name})` : ""}${profile?.industry ? `, ${profile.industry}` : ""}. ${profile?.description ?? ""}`.trim();
+}
+
 /** One ticker, steps A and B: the candidates read in the events of the significant moves, when each changed, the event table, the two tests and the confidence. */
 export async function judgeKpis(db: Db, complete: Complete, symbol: string): Promise<KpiPayload> {
   const { events, moves } = await storedEvents(db, symbol);
   const releases = await releasesWithPages(db, events);
   const catalog = await seriesCatalog(db, symbol);
-  const [profile] = await db.select().from(gold.companyProfiles).where(eq(gold.companyProfiles.symbol, symbol));
-  const company = `${symbol}${profile?.name ? ` (${profile.name})` : ""}${profile?.industry ? `, ${profile.industry}` : ""}. ${profile?.description ?? ""}`.trim();
+  const company = await companyLine(db, symbol);
   // Each stored series with the periods it covers: a figure renamed over the years shows as several keys, each a few years long.
   const keys = [...catalog.values()].filter((s) => /^(line|hline|qline|metric|hmetric|qmetric):/.test(s.key)).map((s) => {
     const periods = [...s.points.keys()].sort();
@@ -615,25 +620,12 @@ export async function judgeKpis(db: Db, complete: Complete, symbol: string): Pro
     const last = [...periods].reverse().find((p) => p.change !== null);
     drivers.push({ ...k, ...verdict, measure: measured?.measure ?? null, periods, rows, tests, direction: last ? (last.change! >= 0 ? "up" : "down") : null });
   }
-  // The quiet events (no significant reaction) get their sentence too, for the reader only: no step reads them. Newest
-  // first, a few calls a run; a failed batch costs this run's quiet summaries, never the analysis above.
-  const quiet = events.filter((e) => !eventMoved(e) && e.kind !== "release").sort((a, b) => b.day.localeCompare(a.day));
-  let quietRead = new Map<string, EventReading>();
-  try {
-    quietRead = await readEvents(db, complete, company, quiet, await eventTexts(db, quiet), { batch: QUIET_BATCH, maxCalls: quietReadCalls() });
-  } catch (err) {
-    console.warn(`[collector:kpi-drivers] ${symbol}: quiet events not summarised this run: ${err instanceof Error ? err.message : String(err)}`);
-    quietRead = await readEvents(db, complete, company, quiet, await eventTexts(db, quiet), { maxCalls: 0 });
-  }
-  // What each news item is about, on the sentence just read (the reader's lists hide the unrelated ones); same budget, same rule on a failure.
-  const everyReading = new Map([...readings, ...quietRead]);
-  let about = new Map<string, EventAbout>();
-  try {
-    about = await aboutEvents(db, complete, company, events, everyReading, { maxCalls: quietReadCalls() });
-  } catch (err) {
-    console.warn(`[collector:kpi-drivers] ${symbol}: news not sorted this run: ${err instanceof Error ? err.message : String(err)}`);
-    about = await aboutEvents(db, complete, company, events, everyReading, { maxCalls: 0 });
-  }
+  // The quiet events' sentences and what each news item is about are written by `event-summaries`, the last stage (the
+  // reader's, no step reads them: written here they used up the Claude limit before the next tickers' steps A to F,
+  // 2026-12-12). This step only carries the stored ones, with no call, so its rebuild of gold keeps them.
+  const quiet = events.filter((e) => !eventMoved(e) && e.kind !== "release");
+  const everyReading = new Map([...readings, ...(await readEvents(db, complete, company, quiet, await eventTexts(db, quiet), { maxCalls: 0 }))]);
+  const about = await aboutEvents(db, complete, company, events, everyReading, { maxCalls: 0 });
   return { symbol, drivers, readings: [...everyReading].map(([eventId, r]) => ({ eventId, summary: r.summary, basis: r.basis, rejected: answer.rejected.get(eventId) ?? [], about: about.get(eventId) ?? null })) };
 }
 

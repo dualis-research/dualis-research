@@ -13,6 +13,7 @@ import type { StoredSeries } from "./dimensions/analysis/series";
 import { aboutEvents, readEvents } from "./dimensions/kpi-drivers/readings";
 import type { GoldDriverEvent } from "@/db/schema/analysis";
 import { driverTests, eventRows, judgeChanges, kpiPeriods, verdictRows, VERDICT_SYSTEM, kpiSource, measureKpi, parseCandidates, parseFormula, promoteKpis, type KpiPayload } from "./dimensions/kpi-drivers";
+import { promoteSummaries, summariesSource } from "./dimensions/event-summaries";
 import { tradingDayOf } from "./markets";
 import { marketReactionSource, promoteMarketReactions } from "./dimensions/market-reaction";
 import { indexesFor, localIndex } from "./benchmark";
@@ -397,7 +398,23 @@ describe("steps A and B end to end on the stored events and moves", () => {
     await promoteKpis(db, [{ id: "c", subject: SYMBOL, error: null, payload: { ...payload, drivers: payload.drivers }, fetchedAt: new Date() } as never]);
     const again = await db.select().from(kpiDrivers).orderBy(asc(kpiDrivers.rank));
     expect(again.map((k) => [k.level, k.signal, k.reversal?.why ?? null])).toEqual([["weak", "weak", "The margin is turning up."], ["none", null, null], ["weak", "weak", "The margin is turning up."]]);
-    expect((await db.select().from(silver.judgments)).map((j) => j.subjectKind).sort()).toEqual(["candidate-changes", "event-about", "event-announces", "event-announces", "event-reading", "event-reading", "event-reading", "event-reading", "kpi-candidates", "kpi-moves", "kpi-read", "kpi-read", "kpi-reason", "kpi-reason", "kpi-reason", "kpi-verdict", "kpi-verdict", "kpi-verdict"]);
+    expect((await db.select().from(silver.judgments)).map((j) => j.subjectKind).sort()).toEqual(["candidate-changes", "event-announces", "event-announces", "event-reading", "event-reading", "event-reading", "event-reading", "kpi-candidates", "kpi-moves", "kpi-read", "kpi-read", "kpi-reason", "kpi-reason", "kpi-reason", "kpi-verdict", "kpi-verdict", "kpi-verdict"]);
+    // The reader's part runs LAST, in its own dimension (2026-12-12: inside kpi-drivers it took the Claude limit before the
+    // next tickers' analysis): the news is sorted there, and what step A set aside for an event stays.
+    const rejectedBefore = (await db.select().from(eventReadings).orderBy(asc(eventReadings.id))).map((r) => r.rejected);
+    expect((await db.select().from(eventReadings)).every((r) => r.about === null)).toBe(true);
+    const sum = await summariesSource.fetch(SYMBOL, kctx);
+    expect(sum.error).toBeUndefined();
+    await promoteSummaries(db, [{ id: "s", subject: SYMBOL, error: null, payload: sum.payload, fetchedAt: new Date() } as never]);
+    const sorted = await db.select().from(eventReadings).orderBy(asc(eventReadings.id));
+    expect(sorted.map((r) => r.rejected)).toEqual(rejectedBefore);
+    expect(sorted.filter((r) => r.about !== null).map((r) => [r.id, r.about])).toEqual([[industry.id, "industry"]]);
+    expect((await db.select().from(silver.judgments)).filter((j) => j.subjectKind === "event-about")).toHaveLength(1);
+    // And kpi-drivers, run again, keeps that sort with no call.
+    const settled = calls;
+    const kept = await kpiSource.fetch(SYMBOL, kctx);
+    expect(calls).toBe(settled);
+    expect((kept.payload as KpiPayload).readings?.find((r) => r.eventId === industry.id)?.about).toBe("industry");
   });
 
   it("measures each stock against its OWN market's index", () => {
