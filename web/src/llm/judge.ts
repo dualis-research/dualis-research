@@ -94,5 +94,6 @@ export function firstJsonObject(text: string): string {
     else if (c === "{") depth++;
     else if (c === "}" && --depth === 0) return text.slice(start, i + 1);
   }
-  throw new Error(`judgment answer has an unterminated JSON object: ${text.slice(0, 200)}`);
+  // Both ends: the start alone never showed where the answer broke (2026-12-12, two tickers stuck on it).
+  throw new Error(`judgment answer has an unterminated JSON object: ${text.slice(0, 200)}${text.length > 500 ? ` […] ${text.slice(-300)}` : text.slice(200)}`);
 }
