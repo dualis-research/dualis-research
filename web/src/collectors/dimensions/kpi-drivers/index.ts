@@ -373,14 +373,16 @@ export function testsText(tests: DriverTests, rows: KpiEventRow[], moves: (Judge
 type Announcement = { announces: boolean; what: string | null };
 
 /**
- * A stored reading of each news item and filing that comes before a report (within 120 days, after the one
+ * A stored reading of each of the company's own news items and filings that comes before a report (within 120 days, after the one
  * before it): does it announce figures of the period that report covers? One judgment per event, asked in one call
  * for every event not read yet; read back after.
  */
 export async function announcementsOf(db: Db, complete: Complete, events: GoldDriverEvent[]): Promise<Map<string, Announcement & { releaseId: string }>> {
   const releases = events.filter((e) => e.kind === "release");
   const candidates = events.flatMap((e) => {
-    if (e.kind === "release") return [];
+    // The company's own events only: an industry news tells a competitor's figures, never this company's coming report
+    // (69 « yes » on 18,119 industry news were competitors' results, and 85% of this question's calls, 2026-12-12).
+    if (e.kind === "release" || e.scope === "industry") return [];
     const next = releases.find((r) => r.day > e.day);
     if (!next || Date.parse(next.day) - Date.parse(e.day) > 120 * DAY) return [];
     return [{ e, next }];

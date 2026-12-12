@@ -9,7 +9,7 @@ import { analystTargets, goldMethodValuations, peers, valuationMethods, valuatio
 import type { Db } from "@/db/types";
 import type { Complete } from "@/llm/complete";
 import { testDb } from "@/test/db";
-import { parsePeers, peersDim, readNaver, readSummary } from "./dimensions/peers";
+import { naverQuoteSource, parsePeers, peersDim, readNaver, readSummary } from "./dimensions/peers";
 import { valuationDim, valuationFactsHash } from "./dimensions/valuation";
 import { methodPrompt, parseMethodAnswer } from "./dimensions/valuation/prompt";
 import { dataAsOf, methodSpec, peerMedian, peerPriced, runScenarios, weighted, type ValuationFacts } from "./dimensions/valuation/methods";
@@ -242,6 +242,12 @@ beforeEach(async () => {
 afterEach(async () => close());
 
 describe("fair value pyramid", () => {
+  it("a peer on a market the watchlist never had does not stop the peers (2026-12-12: 002076.SZ failed the whole run)", () => {
+    expect(naverQuoteSource.covers("quote:002076.SZ")).toBe(false);
+    expect(naverQuoteSource.covers("quote:042700.KS")).toBe(true);
+    expect(naverQuoteSource.covers("quote:101160.KQ")).toBe(true);
+    expect(naverQuoteSource.covers("peers:101160.KQ")).toBe(false);
+  });
   it("peers, every method, then the weighted Fair Value with its range and report; same inputs never asked again", async () => {
     await runDimension(db, peersDim, { trigger: "test", ctx: ctx() });
     expect((await db.select().from(peers).where(eq(peers.symbol, SYMBOL))).map((p) => [p.symbol, p.peerSymbol, p.evEbitda, p.pe, p.peForward, p.pb, p.marketCap, p.revenueGrowth, p.ebitdaMargin, p.sources])).toEqual([[SYMBOL, "042700.KS", 7, 12, 14, 2.5, 9e12, 0.3, 0.35, ["claude", "yahoo", "naver"]]]);

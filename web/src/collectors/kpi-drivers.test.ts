@@ -324,6 +324,8 @@ describe("steps A and B end to end on the stored events and moves", () => {
       }
       if (system.includes("You read company announcements")) {
         expect(prompt).toContain("E1 " + day(PW) + " Filing: Profit Warning. Next report: " + day(510));
+        // The company's own events only: the industry news of the same day is never asked (it tells a competitor's figures).
+        expect(prompt).not.toMatch(/^E2 /m);
         return { text: JSON.stringify({ events: [{ event: "E1", announces: true, what: "profit for the six months expected to fall" }, { event: "E2", announces: false, what: null }] }), model: "fake" };
       }
       if (system.includes("You read ONE figure")) {
@@ -398,7 +400,7 @@ describe("steps A and B end to end on the stored events and moves", () => {
     await promoteKpis(db, [{ id: "c", subject: SYMBOL, error: null, payload: { ...payload, drivers: payload.drivers }, fetchedAt: new Date() } as never]);
     const again = await db.select().from(kpiDrivers).orderBy(asc(kpiDrivers.rank));
     expect(again.map((k) => [k.level, k.signal, k.reversal?.why ?? null])).toEqual([["weak", "weak", "The margin is turning up."], ["none", null, null], ["weak", "weak", "The margin is turning up."]]);
-    expect((await db.select().from(silver.judgments)).map((j) => j.subjectKind).sort()).toEqual(["candidate-changes", "event-announces", "event-announces", "event-reading", "event-reading", "event-reading", "event-reading", "kpi-candidates", "kpi-moves", "kpi-read", "kpi-read", "kpi-reason", "kpi-reason", "kpi-reason", "kpi-verdict", "kpi-verdict", "kpi-verdict"]);
+    expect((await db.select().from(silver.judgments)).map((j) => j.subjectKind).sort()).toEqual(["candidate-changes", "event-announces", "event-reading", "event-reading", "event-reading", "event-reading", "kpi-candidates", "kpi-moves", "kpi-read", "kpi-read", "kpi-reason", "kpi-reason", "kpi-reason", "kpi-verdict", "kpi-verdict", "kpi-verdict"]);
     // The reader's part runs LAST, in its own dimension (2026-12-12: inside kpi-drivers it took the Claude limit before the
     // next tickers' analysis): the news is sorted there, and what step A set aside for an event stays.
     const rejectedBefore = (await db.select().from(eventReadings).orderBy(asc(eventReadings.id))).map((r) => r.rejected);
