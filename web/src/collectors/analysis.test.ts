@@ -423,7 +423,9 @@ describe("speed (Kevin 2026-11-06)", () => {
     expect(STAGES.flat().sort()).toEqual(DIMENSIONS.map((d) => d.name).sort());
     const at = (n: string) => STAGES.findIndex((s) => s.includes(n));
     for (const [before, after] of [["company-profile", "news"], ["price", "financials"], ["filings", "financials"], ["consensus", "peers"], ["peers", "valuation"], ["valuation", "analysis"], ["valuation", "market-reaction"], ["market-reaction", "kpi-drivers"], ["kpi-drivers", "analysis"], ["analysis", "kpi-reversal"], ["kpi-reversal", "signals"], ["price", "intraday-price"], ["intraday-price", "financials"], ["intraday-price", "market-reaction"], ["intraday-price", "signals"], ["signals", "signal-alerts"], ["signals", "stock-story"], ["market-reaction", "stock-story"]]) expect(at(before)).toBeLessThan(at(after));
-    expect(stagesFor(dimensionsFor("from:valuation")).map((s) => s.map((d) => d.name))).toEqual([["valuation"], ["market-reaction"], ["event-texts"], ["kpi-drivers"], ["analysis"], ["kpi-reversal"], ["signals"], ["signal-alerts", "stock-story"], ["emphasis"]]);
+    expect(stagesFor(dimensionsFor("from:valuation")).map((s) => s.map((d) => d.name))).toEqual([["valuation"], ["market-reaction"], ["event-texts"], ["kpi-drivers"], ["analysis"], ["kpi-reversal"], ["signals"], ["signal-alerts", "stock-story"], ["emphasis"], ["event-summaries"]]);
+    // The reader's sentences come after every step of the analysis: they never take the Claude limit before it (2026-12-12).
+    for (const step of ["kpi-drivers", "analysis", "kpi-reversal", "signals", "stock-story"]) expect(at(step)).toBeLessThan(at("event-summaries"));
     // ONE chain in the order of docs/architecture.md: common objects, A + B, C, D, E; nothing else beside them.
     expect(ON_DEMAND_DIMENSIONS).not.toContain("kpi-drivers");
     expect(dimensionsFor("core").map((d) => d.name)).toEqual(expect.arrayContaining(["kpi-drivers", "analysis", "kpi-reversal", "signals"]));

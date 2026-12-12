@@ -44,6 +44,7 @@ import { intradayPrice } from "./dimensions/intraday-price";
 import { watchlist } from "./dimensions/watchlist";
 import { xPublish } from "./dimensions/x-publish";
 import { emphasisDim } from "./dimensions/emphasis";
+import { eventSummariesDim } from "./dimensions/event-summaries";
 import { translateDim } from "./dimensions/translate";
 import { dailyEmailDim } from "./dimensions/daily-email";
 import { newsAlertDim } from "./dimensions/news-alert";
@@ -85,7 +86,7 @@ import type { Dimension } from "./types";
  * judge and verdicts, an urgent email per critical item, never the morning digest.
  * Emphasis after them (Kevin 2026-11-23): a second Claude pass bolds the key words of every text Claude wrote for the console.
  */
-export const DIMENSIONS: readonly Dimension[] = [watchlist, portfolio, companyProfile, news, newsHistory, translateDim, onedrive, price, intradayPrice, filingsDimension, filingDocumentsDim, onedriveFilings, earnings, financials, consensusDim, peersDim, fxDim, valuationDim, marketReactionDim, eventTextsDim, kpiDriversDim, analysis, kpiReversalDim, signalsDim, stockStoryDim, signalAlertsDim, emphasisDim, contentAccounts, contentPosts, coverPhotos, researchSummary, contentVoices, contentIdeas, contentPicks, contentDrafts, contentVisuals, sandboxAccounts, sandboxPosts, sandboxVisuals, sandboxImageFix, sandboxReview, contentDispatch, contentReplies, growthOutreach, substackNetwork, growthBriefDim, xPublish, dailyEmailDim, newsAlertDim];
+export const DIMENSIONS: readonly Dimension[] = [watchlist, portfolio, companyProfile, news, newsHistory, translateDim, onedrive, price, intradayPrice, filingsDimension, filingDocumentsDim, onedriveFilings, earnings, financials, consensusDim, peersDim, fxDim, valuationDim, marketReactionDim, eventTextsDim, kpiDriversDim, analysis, kpiReversalDim, signalsDim, stockStoryDim, signalAlertsDim, emphasisDim, eventSummariesDim, contentAccounts, contentPosts, coverPhotos, researchSummary, contentVoices, contentIdeas, contentPicks, contentDrafts, contentVisuals, sandboxAccounts, sandboxPosts, sandboxVisuals, sandboxImageFix, sandboxReview, contentDispatch, contentReplies, growthOutreach, substackNetwork, growthBriefDim, xPublish, dailyEmailDim, newsAlertDim];
 
 /**
  * Growth and content dimensions (Substack crawl, outreach, posts, voices, drafts); `core` = everything else, the analysis chain.
@@ -133,6 +134,8 @@ export const STAGES: readonly (readonly string[])[] = [
   ["signal-alerts", "stock-story"],
   // Bold on the texts the analysis chain just wrote (Kevin 2026-11-23); the Ideas get theirs on the next run.
   ["emphasis"],
+  // The reader's sentences on the quiet events and the sort of the news: after the whole analysis, on what is left of the Claude limit.
+  ["event-summaries"],
   ...GROWTH_DIMENSIONS.map((d) => [d]),
   ...ON_DEMAND_DIMENSIONS.map((d) => [d]),
 ];

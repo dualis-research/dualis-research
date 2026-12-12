@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Reads Claude's limit line on stdin ("… limit · resets 3:10pm (UTC)", "… resets Dec 11, 12am (UTC)") and prints the
-epoch second 2 minutes after that reset; prints nothing when the line holds no time."""
+epoch second 2 minutes after that reset (2 minutes from now when it has just passed); prints nothing when the line holds no time."""
 import re, sys
 from datetime import datetime, timedelta, timezone
 
@@ -19,7 +19,12 @@ def reset_at(line: str, now: datetime) -> datetime | None:
         if at < now - timedelta(days=1):
             at = at.replace(year=at.year + 1)
     elif at <= now:
-        at += timedelta(days=1)
+        # A clock time already behind us: the reset passed while the run went on (limit hit at 03:09, « resets 3:20am »,
+        # the run ended at 03:27: the retry was set a day late, 2026-12-12). A 5-hour limit never resets a day ahead.
+        if now - at < timedelta(hours=12):
+            at = now
+        else:
+            at += timedelta(days=1)
     return at + timedelta(minutes=2)
 
 
