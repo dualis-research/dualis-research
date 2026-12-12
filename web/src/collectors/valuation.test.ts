@@ -242,6 +242,10 @@ beforeEach(async () => {
 afterEach(async () => close());
 
 describe("fair value pyramid", () => {
+  it("a peer the model names twice is one peer (2026-12-12: 9795.T twice under 7369.T failed the rebuild of every ticker's peers)", () => {
+    const text = JSON.stringify({ peers: [{ symbol: "9795.T", name: "Step", why: "a" }, { symbol: "9795.t", name: "Step", why: "b" }, { symbol: "2413.T", name: "M3", why: "c" }] });
+    expect(parsePeers(text, "7369.T").map((p) => p.symbol)).toEqual(["9795.T", "2413.T"]);
+  });
   it("a peer on a market the watchlist never had does not stop the peers (2026-12-12: 002076.SZ failed the whole run)", () => {
     expect(naverQuoteSource.covers("quote:002076.SZ")).toBe(false);
     expect(naverQuoteSource.covers("quote:042700.KS")).toBe(true);
