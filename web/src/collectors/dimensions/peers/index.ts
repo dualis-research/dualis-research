@@ -39,7 +39,9 @@ export function parsePeers(text: string, self: string): PeerPick[] {
   const o = JSON.parse(firstJsonObject(text)) as { peers?: { symbol?: unknown; name?: unknown; why?: unknown }[] };
   const list = (o.peers ?? []).filter((p) => typeof p.symbol === "string" && p.symbol.trim() && p.symbol.trim().toUpperCase() !== self.toUpperCase());
   if (list.length === 0) throw new Error("peers: no comparable company in the answer");
-  return list.slice(0, 6).map((p) => ({ symbol: String(p.symbol).trim().toUpperCase(), name: stripDashes(String(p.name ?? p.symbol)), why: stripDashes(String(p.why ?? "")) }));
+  // One row per peer: the model named 9795.T twice for 7369.T and the gold rebuild of every ticker failed on it (2026-12-12).
+  const picks = list.map((p) => ({ symbol: String(p.symbol).trim().toUpperCase(), name: stripDashes(String(p.name ?? p.symbol)), why: stripDashes(String(p.why ?? "")) }));
+  return picks.filter((p, i) => picks.findIndex((x) => x.symbol === p.symbol) === i).slice(0, 6);
 }
 
 async function profileOf(db: Db, symbol: string) {
@@ -201,9 +203,12 @@ export async function rebuildPeersGold(db: Db, fetches: BronzeFetch[], now = new
   const peerRows: (typeof peers.$inferInsert)[] = [];
   const targetRows: (typeof analystTargets.$inferInsert)[] = [];
   for (const symbol of symbols) {
+    const seen = new Set<string>();
     for (const p of sets.get(symbol) ?? []) {
       const q = quotes.get(p.symbol);
-      if (!q) continue;
+      // A set stored before parsePeers dropped a peer named twice.
+      if (!q || seen.has(p.symbol)) continue;
+      seen.add(p.symbol);
       // Yahoo's figure first; Naver only where Yahoo holds none.
       const n = naver.get(p.symbol);
       const filled = n !== undefined && ((q.pe === null && n.pe !== null) || (q.peForward === null && n.peForward !== null) || (q.pb === null && n.pb !== null));
