@@ -104,7 +104,8 @@ export const quoteSource: Source = {
 export const naverQuoteSource: Source = {
   name: "naver",
   requiredEnv: [],
-  covers: (s) => s.startsWith("quote:") && marketOf(s.slice(6)) === "KR",
+  // A peer may trade on a market the watchlist never had (002076.SZ): `marketOf` throws on it, so the suffix is read here.
+  covers: (s) => s.startsWith("quote:") && /\.(KS|KQ)$/.test(s.slice(6)),
   async fetch(subject: string, ctx: SourceContext): Promise<FetchOutcome> {
     const url = `https://m.stock.naver.com/api/stock/${tickerBase(subject.slice(6))}/integration`;
     const out = await getJson(ctx, url, { url });
