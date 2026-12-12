@@ -298,7 +298,8 @@ async function rebuildSignalsGold(db: Db, latest: Map<string, BronzeFetch>): Pro
     await tx.delete(liveBenchmark);
     if (benchmark) await tx.insert(liveBenchmark).values(benchmark);
     if (current.length) {
-      await tx.delete(signals);
+      // Only the tickers read in this run: a run on one ticker (the chain runs ticker by ticker) keeps the others' signal.
+      await tx.delete(signals).where(inArray(signals.symbol, current.map((c) => c.symbol)));
       await tx.insert(signals).values(current);
     }
     await tx.delete(signalChanges);

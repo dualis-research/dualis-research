@@ -1,7 +1,9 @@
 import { connectNode } from "@/db/node";
 import { completeWithSubscription } from "@/llm/complete";
-import { DIMENSIONS, dimensionsFor, stagesFor } from "./registry";
-import { runDimension } from "./runner";
+import { analysedSymbols } from "./dimensions/watchlist";
+import { blocksFor, DIMENSIONS, dimensionsFor, stagesFor } from "./registry";
+import { runDimension, type RunReport } from "./runner";
+import type { Dimension } from "./types";
 
 /**
  * pnpm collect <dimension|all>
@@ -19,19 +21,50 @@ async function main() {
   const { db, close } = connectNode();
   let failed = false;
   try {
-    for (const stage of stages) {
-      // One stage at once: its dimensions read only what earlier stages wrote (registry STAGES).
-      const reports = await Promise.all(stage.map(async (dimension) => ({ dimension, report: await runDimension(db, dimension, { trigger, ciUrl, ctx: { env: process.env, fetch, complete: completeWithSubscription } }) })));
-      for (const { dimension, report } of reports) {
-        console.log(`[collector:${dimension.name}] ${report.status} (run ${report.runId})`);
-        for (const s of report.sources) {
-          console.log(
-            `  ${s.source}: ${s.status} ok=${s.succeeded} failed=${s.failed} skipped=${s.skipped} silver=${s.silverRows}` +
-              (s.errors.length ? ` first error: ${s.errors[0].subject}: ${s.errors[0].message}` : ""),
-          );
-        }
-        if (report.status === "failed") failed = true;
+    const ctx = { env: process.env, fetch, complete: completeWithSubscription };
+    const print = (dimension: Dimension, report: RunReport, symbol?: string) => {
+      console.log(`[collector:${dimension.name}]${symbol ? ` ${symbol}` : ""} ${report.status} (run ${report.runId})`);
+      for (const s of report.sources) {
+        console.log(
+          `  ${s.source}: ${s.status} ok=${s.succeeded} failed=${s.failed} skipped=${s.skipped} silver=${s.silverRows}` +
+            (s.errors.length ? ` first error: ${s.errors[0].subject}: ${s.errors[0].message}` : ""),
+        );
       }
+    };
+    for (const block of blocksFor(stages)) {
+      if (block.kind === "stage" || process.env.COLLECT_ONLY) {
+        // One stage at once: its dimensions read only what earlier stages wrote (registry STAGES). A one-ticker run
+        // (COLLECT_ONLY) already is ticker by ticker: its chain runs in order, one dimension after the other.
+        const groups = block.kind === "stage" ? [block.dimensions] : block.dimensions.map((d) => [d]);
+        for (const group of groups) {
+          const reports = await Promise.all(group.map(async (dimension) => ({ dimension, report: await runDimension(db, dimension, { trigger, ciUrl, ctx }) })));
+          for (const { dimension, report } of reports) {
+            print(dimension, report);
+            if (report.status === "failed") failed = true;
+          }
+        }
+        continue;
+      }
+      // Steps A to F, one ticker from A to F before the next (registry TICKER_CHAIN). One at a time: steps C and E
+      // rebuild whole gold tables, two tickers at once would write them over each other.
+      const symbols = await analysedSymbols(db);
+      const worked = new Set<string>();
+      let limit = false;
+      for (const symbol of symbols) {
+        for (const dimension of block.dimensions) {
+          const report = await runDimension(db, dimension, { trigger, ciUrl, ctx: { ...ctx, env: { ...process.env, COLLECT_ONLY: symbol } } });
+          print(dimension, report, symbol);
+          if (report.status !== "failed") worked.add(dimension.name);
+          if (report.sources.some((s) => s.errors.some((e) => /hit your .* limit/.test(e.message))) || /hit your .* limit/.test(report.error ?? "")) limit = true;
+        }
+        // The Claude limit is reached: every next call would be refused, the retry takes over at its reset.
+        if (limit) {
+          console.log(`[collector] Claude limit reached at ${symbol} (${symbols.indexOf(symbol) + 1} of ${symbols.length}): the tickers left wait for the next run`);
+          break;
+        }
+      }
+      // A step that failed for one ticker (no price driver yet, no quote) is that ticker's; failed for all, the run's.
+      if (!limit && block.dimensions.some((d) => !worked.has(d.name))) failed = true;
     }
   } finally {
     await close();

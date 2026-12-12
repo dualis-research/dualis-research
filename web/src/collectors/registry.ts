@@ -140,6 +140,42 @@ export const STAGES: readonly (readonly string[])[] = [
   ...ON_DEMAND_DIMENSIONS.map((d) => [d]),
 ];
 
+/**
+ * Steps A to F, run ONE TICKER AT A TIME, each from A to F, before the next ticker starts (Kevin 2026-12-12: « un ticker
+ * A -> F à la fois »). Stage by stage on 49 tickers, each 5-hour Claude limit went into step B of all of them and no new
+ * ticker got its narrative or signal for a day; ticker by ticker, every window ends with finished tickers on screen.
+ */
+export const TICKER_CHAIN: readonly string[] = ["kpi-drivers", "analysis", "kpi-reversal", "signals", "stock-story"];
+
+/**
+ * The run as blocks, in order: a plain stage (its dimensions at once, every subject), or the ticker chain (the chain's
+ * dimensions asked for, in order, per ticker) followed by what shared its stages (signal-alerts), run once after it.
+ */
+export type Block = { kind: "stage"; dimensions: Dimension[] } | { kind: "tickers"; dimensions: Dimension[] };
+export function blocksFor(stages: Dimension[][]): Block[] {
+  const blocks: Block[] = [];
+  let chain: Dimension[] | null = null;
+  let after: Dimension[] = [];
+  const flush = () => {
+    if (chain) blocks.push({ kind: "tickers", dimensions: chain });
+    if (after.length) blocks.push({ kind: "stage", dimensions: after });
+    chain = null;
+    after = [];
+  };
+  for (const stage of stages) {
+    const inChain = stage.filter((d) => TICKER_CHAIN.includes(d.name));
+    if (inChain.length === 0) {
+      flush();
+      blocks.push({ kind: "stage", dimensions: stage });
+      continue;
+    }
+    chain = [...(chain ?? []), ...inChain];
+    after.push(...stage.filter((d) => !TICKER_CHAIN.includes(d.name)));
+  }
+  flush();
+  return blocks;
+}
+
 /** The dimensions to run, grouped by stage, in order. */
 export function stagesFor(dimensions: readonly Dimension[]): Dimension[][] {
   const names = new Set(dimensions.map((d) => d.name));
