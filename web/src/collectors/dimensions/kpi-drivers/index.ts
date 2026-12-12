@@ -307,7 +307,7 @@ export function parseVerdict(text: string): Verdict {
 
 export const ANNOUNCES_SYSTEM = [
   "You read company announcements for an equity analyst. For each one, say whether it discloses, BEFORE the report named beside it, figures of the period that report covers: a profit warning or positive profit alert, inside information on the results, a dividend announcement carrying the period's result, a business update with the period's sales.",
-  "announces = true only when the announcement itself carries figures or a direction of that period's results; a board meeting date, a share buyback, a monthly return of equity, a change of director announce nothing. what = at most 12 words, the figure or direction it gives (« net profit for the six months expected to fall about 30% »), null when it announces nothing.",
+  "announces = true only when the announcement itself carries figures or a direction of that period's results; a board meeting date, a share buyback, a monthly return of equity, a change of director announce nothing. what = at most 12 words, the figure or direction it gives (« net profit for the six months expected to fall about 30% »), null when it announces nothing. what is plain words: never a double quote inside it, never a defined term in quotation marks (write FY2025, not the announcement's own quoted label), so the answer stays valid JSON.",
   "No em dash. JSON only, no prose, no code fence:",
   '{"events": [{"event": "E1", "announces": true, "what": string | null}]}',
 ].join("\n");
