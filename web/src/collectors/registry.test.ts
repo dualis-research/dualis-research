@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DIMENSIONS, GROWTH_DIMENSIONS, ON_DEMAND_DIMENSIONS, blocksFor, dimensionsFor, stagesFor } from "./registry";
+import { DIMENSIONS, GROWTH_DIMENSIONS, ON_DEMAND_DIMENSIONS, blocksFor, dimensionsFor, newTickersFirst, stagesFor } from "./registry";
 
 describe("collect groups", () => {
   it("core = every dimension but Growth/content; growth = those; both cover all", () => {
@@ -23,6 +23,11 @@ describe("collect groups", () => {
     ]);
     // A run naming some steps only keeps their order.
     expect(blocksFor(stagesFor(dimensionsFor("peers,analysis,signals"))).map((b) => [b.kind, b.dimensions.map((d) => d.name)])).toEqual([["stage", ["peers"]], ["tickers", ["analysis", "signals"]]]);
+  });
+
+  it("the tickers never analysed go first, each group in its own order", () => {
+    expect(newTickersFirst(["P1", "P2", "S1", "A", "B"], new Set(["P1", "S1", "B"]))).toEqual(["P2", "A", "P1", "S1", "B"]);
+    expect(newTickersFirst(["A", "B"], new Set())).toEqual(["A", "B"]);
   });
 
   it("x-publish posts for real: only when named, never in all / core / growth", () => {
