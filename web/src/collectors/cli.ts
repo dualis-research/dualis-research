@@ -1,7 +1,8 @@
 import { connectNode } from "@/db/node";
+import { kpiDrivers } from "@/db/schema/analysis";
 import { completeWithSubscription } from "@/llm/complete";
 import { analysedSymbols } from "./dimensions/watchlist";
-import { blocksFor, DIMENSIONS, dimensionsFor, stagesFor } from "./registry";
+import { blocksFor, DIMENSIONS, dimensionsFor, newTickersFirst, stagesFor } from "./registry";
 import { runDimension, type RunReport } from "./runner";
 import type { Dimension } from "./types";
 
@@ -47,7 +48,9 @@ async function main() {
       }
       // Steps A to F, one ticker from A to F before the next (registry TICKER_CHAIN). One at a time: steps C and E
       // rebuild whole gold tables, two tickers at once would write them over each other.
-      const symbols = await analysedSymbols(db);
+      // Never analysed first (registry newTickersFirst): a ticker with price drivers stored has been through step B.
+      const done = await db.selectDistinct({ symbol: kpiDrivers.symbol }).from(kpiDrivers);
+      const symbols = newTickersFirst(await analysedSymbols(db), new Set(done.map((d) => d.symbol)));
       const worked = new Set<string>();
       let limit = false;
       for (const symbol of symbols) {

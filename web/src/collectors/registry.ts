@@ -207,3 +207,12 @@ export function dimensionByName(name: string): Dimension {
   if (!d) throw new Error(`unknown dimension "${name}"; known: ${DIMENSIONS.map((x) => x.name).join(", ")}`);
   return d;
 }
+
+/**
+ * The order of the per-ticker chain: the tickers never analysed first, each group in the order given (portfolio,
+ * then signalling, then the rest). A ticker already analysed costs calls on every run (the day's events re-ask
+ * steps B and D): read first, 12 of them used up a whole Claude limit and no new ticker was analysed (2026-12-13).
+ */
+export function newTickersFirst(symbols: string[], analysed: ReadonlySet<string>): string[] {
+  return [...symbols.filter((s) => !analysed.has(s)), ...symbols.filter((s) => analysed.has(s))];
+}
