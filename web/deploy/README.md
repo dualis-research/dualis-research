@@ -18,3 +18,7 @@ plan allows 10 ms of CPU per request and an Analysis page costs 150-1,000 ms (pa
 - **Logs**: `ssh root@46.225.102.182 docker logs --tail 100 dualis-console`.
 - **Secrets** (repo): `CONSOLE_DEPLOY_KEY`, `CONSOLE_DEPLOY_HOST` (`deploy@46.225.102.182`),
   `CONSOLE_DEPLOY_KNOWN_HOSTS`; the runtime ones are written into `console.env` by the workflow.
+
+## Backups
+
+`dualis-backup` (copied to `/usr/local/bin` by hand, run at 02:30 UTC by `/etc/cron.d/dualis-backup`, log `/var/log/dualis-backup.log`) writes a nightly `pg_dump` to `/srv/backups` and keeps 4. Old dumps are removed before the new one is written, and no dump is written under 6 GB free: a full disk stops Postgres and the public site with it.
