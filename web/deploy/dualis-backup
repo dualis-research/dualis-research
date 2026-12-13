@@ -1,0 +1,32 @@
+#!/bin/sh
+# Nightly Postgres dump of the Dualis database, kept in /srv/backups.
+# Installed by hand: /usr/local/bin/dualis-backup, run by /etc/cron.d/dualis-backup.
+#
+# The dump streams straight to the host: nothing is written inside the Postgres
+# container (the old job left a 4 GB /tmp/nightly.dump there when its copy
+# failed). Old dumps go BEFORE the new one is written, and a dump that fails is
+# removed, so a full disk can never stop the pruning that would free it
+# (2026-12-13: the disk filled, Postgres stopped, the public site answered 500).
+set -eu
+
+DIR=/srv/backups
+KEEP=4 # nightly dumps kept; Hetzner keeps 7 daily server backups beside them
+MIN_FREE_KB=6291456 # 6 GB: a dump is ~2.5 GB, Postgres needs room to write
+
+ls -1t "$DIR"/dualis-*.dump 2>/dev/null | tail -n +"$KEEP" | while read -r old; do rm -f "$old"; done
+rm -f "$DIR"/*.partial
+
+free_kb=$(df -Pk "$DIR" | awk 'NR==2 {print $4}')
+if [ "$free_kb" -lt "$MIN_FREE_KB" ]; then
+  echo "dualis-backup: only ${free_kb} KB free in $DIR, no dump written" >&2
+  exit 1
+fi
+
+out="$DIR/dualis-$(date -u +%F).dump"
+if docker exec dualis-pg pg_dump -U dualis -d dualis -Fc > "$out.partial"; then
+  mv "$out.partial" "$out"
+else
+  rm -f "$out.partial"
+  echo "dualis-backup: pg_dump failed, no dump written" >&2
+  exit 1
+fi
