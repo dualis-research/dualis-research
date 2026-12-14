@@ -100,7 +100,7 @@ export async function lastRun() {
   return run ?? null;
 }
 
-/** When the dualis-cron Worker last started a run (trigger "schedule"), however old: the top bar's missed-slot check. */
+/** When the server's timers last started a run (trigger "schedule"), however old: the top bar's missed-slot check. */
 export async function lastScheduledRunAt(): Promise<Date | null> {
   const [run] = await getDb()
     .select({ startedAt: runs.startedAt })

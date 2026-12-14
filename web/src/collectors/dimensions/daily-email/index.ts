@@ -27,7 +27,7 @@ export { ASSETS_URL, MAILER_URL, type Recipient, RECIPIENT_ROLES, recipientsFor 
  * never judged is read by Claude ONCE, in batches per ticker: material or not, and when material what happened and why
  * it matters for the business. The day's material items = gold.daily_digests (Astana day), sent as ONE email by the
  * `dualis-mail` Worker (Cloudflare Email Workers, $0, verified Email Routing destinations only). Nothing material = no email.
- * Runs only when named (the 02:00 UTC dualis-cron slot, right after `news` and `filings`): a merge never sends it.
+ * Runs only when named (the server's 02:00 UTC timer, right after `news` and `filings`): a merge never sends it.
  * The judge is shared with the hourly `news-alert` (URGENT-NEWS-1124): whichever runs first judges an item, once; it
  * also gives every item a level, and a `critical` one is emailed at once (`urgent.ts`).
  */

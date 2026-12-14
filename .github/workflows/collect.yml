@@ -1,9 +1,8 @@
 name: Collect
 
 # Once a day at 02:00 UTC (Kevin 2026-11-24: `all,daily-email`, to spare the Claude subscription): the analysis chain,
-# the Growth brief (08:00 Astana), then the morning email. Anything else is started by hand.
-# The clock is the dualis-cron Worker (`cron/`, Cloudflare Cron Triggers): GitHub's own `schedule:` ran 2-6 h late or
-# never (2026-11-12: no brief). It dispatches this workflow with the slot's dimension and `trigger: schedule`.
+# then the morning email. The clock is the server's timer (web/deploy/collector, since 2026-12-09); this workflow is
+# the by-hand way to run a collect on GitHub.
 on:
   workflow_dispatch:
     inputs:
@@ -12,7 +11,7 @@ on:
         default: all
         required: true
       trigger:
-        description: "schedule (dualis-cron) or manual"
+        description: "schedule or manual"
         default: manual
         required: false
       only:
@@ -35,7 +34,7 @@ permissions:
 jobs:
   collect:
     # Once the collector runs on the Dualis server (repo variable COLLECT_ON_SERVER = true, web/deploy/collector/README.md)
-    # its timers own the schedule: a scheduled start from dualis-cron does nothing here, a run started by hand still works.
+    # its timers own the schedule: a scheduled start does nothing here, a run started by hand still works.
     if: ${{ !(vars.COLLECT_ON_SERVER == 'true' && github.event.inputs.trigger == 'schedule') }}
     # 24.04: Chrome is on the image (content-visuals captures news pages with it); ffmpeg added below (its card video).
     runs-on: ubuntu-24.04

@@ -2,21 +2,19 @@ import { REPO } from "@/content/dispatch";
 
 /**
  * GitHub side of the Claude connector: reads a skill on main through the API (fresh, unlike raw.githubusercontent.com's
- * 5-minute CDN) with the console's DRAFT_DISPATCH_TOKEN (the public repo's contents are readable by any token). The
+ * 5-minute CDN), with no token: the repo is public (hand-off 2026-12-14, nothing here depends on a personal GitHub
+ * token any more; unsigned reads are limited to 60 an hour per server, the Design system page caches its own). The
  * connector never writes to GitHub: changes to the site, the console or the skills go through Claude Code (a PR).
  */
 const API = `https://api.github.com/repos/${REPO}`;
 
 type Env = Record<string, string | undefined>;
 
-async function gh(path: string, env: Env, f: typeof fetch, init: RequestInit & { raw?: boolean } = {}): Promise<Response> {
-  const token = env.DRAFT_DISPATCH_TOKEN;
-  if (!token) throw new Error("DRAFT_DISPATCH_TOKEN is not set on the console: it cannot reach GitHub");
+async function gh(path: string, _env: Env, f: typeof fetch, init: RequestInit & { raw?: boolean } = {}): Promise<Response> {
   const res = await f(`${API}${path}`, {
     ...init,
     cache: "no-store",
     headers: {
-      authorization: `Bearer ${token}`,
       accept: init.raw ? "application/vnd.github.raw+json" : "application/vnd.github+json",
       "x-github-api-version": "2022-11-28",
       "user-agent": "dualis-console",

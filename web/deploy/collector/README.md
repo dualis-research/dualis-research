@@ -21,10 +21,9 @@ the code shown back into the terminal. The token is saved on the server only.
 ## Switch the schedule to the server
 
 1. `systemctl enable --now dualis-collect.timer dualis-news-alert.timer dualis-x-publish.timer dualis-collect-retry.timer`
-2. `gh variable set COLLECT_ON_SERVER -b true -R dualis-research/dualis-research`: the scheduled starts dualis-cron still
-   sends to `collect.yml`, `news-alert.yml` and `x-publish.yml` then do nothing (two X posters would rotate one token).
-
-Back to GitHub: disable the timers, delete the variable.
+2. `gh variable set COLLECT_ON_SERVER -b true -R dualis-research/dualis-research`: `x-publish.yml` then does nothing (two
+   X posters would rotate one token). The timers are the only clock since 2026-12-14: the `dualis-cron` Worker that
+   started the GitHub workflows is deleted; `collect.yml` and `news-alert.yml` still run when started by hand.
 
 ## By hand
 
