@@ -1,7 +1,7 @@
 name: Draft
 
-# Writes the drafts Thierry asked for on the Ideas table (Create draft) and their visuals, started by the console right after his click
-# (DRAFT_DISPATCH_TOKEN on the Worker). Its own concurrency group: never queued behind a long collect.
+# Writes the drafts Thierry asked for on the Ideas table (Create draft) and their visuals, started by hand.
+# Its own concurrency group: never queued behind a long collect.
 on:
   workflow_dispatch:
 

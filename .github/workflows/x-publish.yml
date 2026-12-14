@@ -1,7 +1,7 @@
 name: X publish
 
 # Posts each connected X account's next due Sandbox post on X, text + picture (Kevin 2026-11-13). Started every hour
-# from 08:10 to 21:10 Astana by the dualis-cron Worker (`cron/`). Its own concurrency group: never queued behind a long
+# from 08:10 to 21:10 Astana by the server's timer (web/deploy/collector); this workflow does nothing while COLLECT_ON_SERVER is true. Its own concurrency group: never queued behind a long
 # collect, and never two at once (each run rotates the account's refresh token).
 on:
   workflow_dispatch:

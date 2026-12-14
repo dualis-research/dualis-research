@@ -33,7 +33,7 @@ export function TopBar({
         {stopped && (
           <Link
             href="/data"
-            title="The dualis-cron Worker started no run in its last slots: no morning email, Growth brief, critical-news email or analysis until it is fixed."
+            title="The server's timers started no run in their last slots: no morning email, critical-news email or analysis until it is fixed."
           >
             <Badge variant="error">
               {lastScheduledAt ? `No scheduled run since ${relativeTime(lastScheduledAt)}` : "No scheduled run yet"}

@@ -1,6 +1,6 @@
 /**
- * Did the dualis-cron Worker stop starting runs? (CRON-STOPPED-1128: its GitHub token was revoked in the 2026-11-28
- * rotation and nothing ran for 3 days, unseen.) The Worker starts a scheduled run at least every 6 hours (news-alert
+ * Did the server's timers stop starting runs? (CRON-STOPPED-1128: the old dualis-cron Worker's GitHub token was revoked
+ * and nothing ran for 3 days, unseen; the timers of web/deploy/collector own the schedule since 2026-12-09.) They start a scheduled run at least every 6 hours (news-alert
  * at 00:40, 06:40, 12:40, 18:40 UTC; collect at 02:00), each recorded in ops.runs with trigger "schedule". No such run
  * for longer than this = a missed slot, shown red in the top bar of every console page.
  */

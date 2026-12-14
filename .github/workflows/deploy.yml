@@ -33,8 +33,6 @@ jobs:
       AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
       AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
       ONEDRIVE_TOKEN_KEY: ${{ secrets.ONEDRIVE_TOKEN_KEY }}
-      # Optional: lets Create draft (Content > Ideas) start draft.yml at once; without it a request waits for the next collect.
-      DRAFT_DISPATCH_TOKEN: ${{ secrets.DRAFT_DISPATCH_TOKEN }}
       # Seals the Claude connector's OAuth codes and tokens (web/src/connector/oauth.ts).
       MCP_OAUTH_KEY: ${{ secrets.MCP_OAUTH_KEY }}
       # The collector runs on the same server (web/deploy/collector/README.md): its secrets travel with the build as
@@ -96,7 +94,6 @@ jobs:
             printf 'NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=%s\n' "$NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY"
             printf 'AZURE_CLIENT_ID=%s\nAZURE_TENANT_ID=%s\nONEDRIVE_TOKEN_KEY=%s\n' "$AZURE_CLIENT_ID" "$AZURE_TENANT_ID" "$ONEDRIVE_TOKEN_KEY"
             printf 'MCP_OAUTH_KEY=%s\n' "$MCP_OAUTH_KEY"
-            if [ -n "$DRAFT_DISPATCH_TOKEN" ]; then printf 'DRAFT_DISPATCH_TOKEN=%s\n' "$DRAFT_DISPATCH_TOKEN"; fi
           } > "$out/console.env"
           # The collector's secrets, one KEY=value per line (docker --env-file): a JSON secret is written on one line.
           LOCAL_DB="$local_db" python3 - "$out/collector.env" <<'PY'

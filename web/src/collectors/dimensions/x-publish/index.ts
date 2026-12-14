@@ -15,7 +15,7 @@ import type { Dimension, FetchOutcome, PromoteResult, Source, SourceContext } fr
  * A slot already live is never posted again, even when a review round rewrites the day under new post ids.
  * An X post = its text + picture; an X Article (no API) = its title and subtitle + its cover picture.
  * Each run: refresh the token (rotated, saved first), upload the PNG, create the post. 3 failed attempts = given up.
- * Started every hour by dualis-cron (x-publish.yml, its own concurrency group).
+ * Started every hour by the server's timer (dualis-x-publish.timer).
  */
 
 export const X_PUBLISH_DIMENSION = "x-publish";

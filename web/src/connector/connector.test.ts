@@ -61,7 +61,7 @@ describe("tools", () => {
       urls.push(String(url));
       return new Response("# skill");
     }) as typeof fetch;
-    const r = await callTool("read_skill", { name: "site-wording" }, { author: "Thierry", env: { DRAFT_DISPATCH_TOKEN: "t" }, fetch: f });
+    const r = await callTool("read_skill", { name: "site-wording" }, { author: "Thierry", fetch: f });
     expect(r.text).toBe("# skill");
     expect(urls[0]).toContain("/contents/.claude/skills/site-wording/SKILL.md?ref=main");
     await expect(callTool("read_skill", { name: "../../.env" }, { author: "Thierry", fetch: f })).rejects.toThrow(/Skills:/);
