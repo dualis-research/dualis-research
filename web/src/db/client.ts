@@ -17,6 +17,9 @@ export function getDb(): Db {
       max: 10,
       idle_timeout: 60,
       fetch_types: false,
+      // No lifetime timer: postgres.js starts it inside the request, and a timer holds that request's data like a socket
+      // does (30 to 60 minutes per connection). A minute idle already closes a connection.
+      max_lifetime: 0,
       // Opened outside the request that needed it, or the connection keeps that request's data alive (root-context.ts).
       // (`socket` is a postgres.js option its types do not declare.)
       socket: (o: { path?: string; host: string[]; port: number[] }) => outsideRequest(() => (o.path ? net.connect(o.path) : net.connect(Number(o.port[0]), o.host[0]))),
