@@ -10,7 +10,7 @@
 set -eu
 
 DIR=/srv/backups
-KEEP=4 # nightly dumps kept; Hetzner keeps 7 daily server backups beside them
+KEEP=2 # nightly dumps kept; Hetzner keeps 7 daily server backups beside them
 MIN_FREE_KB=6291456 # 6 GB: a dump is ~2.5 GB, Postgres needs room to write
 
 ls -1t "$DIR"/dualis-*.dump 2>/dev/null | tail -n +"$KEEP" | while read -r old; do rm -f "$old"; done
