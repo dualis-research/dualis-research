@@ -38,8 +38,8 @@ const NOTE = {
 const INDIGO = "#1A1640";
 const LAVENDER = "#b9b4e0";
 const asset = (rel: string) => fileURLToPath(new URL(rel, import.meta.url));
-const FONTS = [asset("../growth-brief/fonts/IBMPlexSans-Regular.ttf"), asset("../growth-brief/fonts/IBMPlexSans-SemiBold.ttf")];
-const MARK = readFileSync(asset("../growth-brief/mark-white.svg")).toString("base64");
+const FONTS = [asset("./fonts/IBMPlexSans-Regular.ttf"), asset("./fonts/IBMPlexSans-SemiBold.ttf")];
+const MARK = readFileSync(asset("./mark-white.svg")).toString("base64");
 
 export const fmt = (v: number) => v.toLocaleString("en-US", { maximumFractionDigits: Math.abs(v) < 1 ? 4 : Math.abs(v) >= 1000 ? 0 : 2 });
 const ts = (d: string) => Date.parse(`${d}T00:00:00Z`);

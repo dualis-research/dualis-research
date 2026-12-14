@@ -8,7 +8,7 @@ import type { Dimension, PromoteResult, Source } from "../../types";
 /**
  * The 2 posts a day (Kevin + Thierry, call 2026-11-06): each day the best scored Idea for an X post and the best for a
  * Substack Note get a draft request on their own, no click. content-drafts writes them, content-visuals draws their
- * card, content-dispatch sends each to WhatsApp with its image; « change that » rewrites, « go » publishes.
+ * card; both show in the console's Drafts (the WhatsApp loop that sent them is deleted, Kevin 2026-12-13).
  * Articles stay Thierry's (he writes them himself): never picked here.
  */
 

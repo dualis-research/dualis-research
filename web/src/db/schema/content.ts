@@ -294,7 +294,7 @@ export const goldContentChannels = gold.table("content_channels", {
 
 
 /**
- * Every WhatsApp message the content dimensions queued (app.whatsapp_outbox), and why: a draft at its slot, a new
+ * History only since 2026-12-13 (WhatsApp deleted, nothing writes it). Every WhatsApp message the content dimensions queued (app.whatsapp_outbox), and why: a draft at its slot, a new
  * version after Thierry's feedback, the publish link after his OK, an ack, a thesis alert. Natural key: the bronze
  * row that decided it (re-promoting never queues twice).
  */

@@ -8,7 +8,7 @@ import { MAX_EVENTS, recordInputs } from "@/inputs/record";
 /**
  * The console's acts a Claude does through the connector (Kevin 2026-11-18: « ON NE VEUT PAS CLIQUER »), recorded
  * exactly as the old buttons were (bronze source "console", the signed-in user's id). Drafts are not here (Kevin
- * 2026-11-19): the 2 daily posts reach Thierry on WhatsApp, where « go » counts a post as published. `record_inputs`
+ * 2026-11-19): the 2 daily posts show in the console's Drafts. `record_inputs`
  * (Kevin 2026-11-24) = his Claude pushing his words, its answers (Kevin 2026-11-26) and his Projects' context to us (src/inputs/record.ts, source "claude-desktop").
  */
 type Result = { text: string; isError?: boolean };

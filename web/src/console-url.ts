@@ -1,2 +1,2 @@
-/** The console's public address, in every link we send (WhatsApp drafts, alerts, the Growth brief). */
+/** The console's public address, in every link we send (the emails). */
 export const CONSOLE_URL = "https://console.dualisresearch.com";

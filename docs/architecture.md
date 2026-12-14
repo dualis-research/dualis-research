@@ -73,7 +73,7 @@ toutes les pages soient une réflexion de ces étapes. »
    « a change of a PD or a leading indicator of it »).
 2. **Thierry's inputs in every LLM step (A to F)**, for the tickers they name, as context the LLM weighs, never an
    override (Kevin 2026-11-24).
-3. **Outputs outside the chain, kept as readers of these objects only**: the WhatsApp alert on a strong signal (E), the
+3. **Outputs outside the chain, kept as readers of these objects only**: the email on a strong signal (E), the
    morning and critical emails (a separate product, Thierry 2026-11-23), the content (Ideas, drafts, pictures, Sandbox).
    They never add a step or a judgment of their own on the analysis.
 

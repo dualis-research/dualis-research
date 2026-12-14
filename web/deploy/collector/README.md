@@ -8,7 +8,7 @@ GitHub Actions' schedule or Kevin's Claude account.
 |---|---|---|
 | `dualis-collector` image | `Dockerfile` here, built on the server in `/srv/collector/build` | Node 24, pnpm, Chrome, ffmpeg |
 | `dualis-collect <dimensions> [schedule\|manual] [lock]` | `/usr/local/bin` | pulls `main`, installs, runs the dimensions; one run per lock at a time |
-| `collector.env` | `/srv/console/current/collector.env`, written by every console deploy (`deploy.yml`) | the data keys, mail, WhatsApp, X secrets; the database on `127.0.0.1` |
+| `collector.env` | `/srv/console/current/collector.env`, written by every console deploy (`deploy.yml`) | the data keys, mail, X secrets; the database on `127.0.0.1` |
 | `claude.env` | `/srv/collector/claude.env`, made by `dualis-claude-login`, server only | the Claude subscription login; wins over the token in `collector.env` |
 | `dualis-collect-retry` (+ `dualis-limit-reset`) | `/usr/local/bin` | every 5 min: a run the Claude limit stopped starts again 2 min after the reset Claude announced (3 retries at most) |
 | timers | `/etc/systemd/system/dualis-*.timer` | 02:00 UTC the morning email first (`news,filings,translate,daily-email`, lock `email`), then `all`; 00/06/12/18:40 UTC critical news; hourly 03:10-16:10 UTC X posting; every 5 min the retries |

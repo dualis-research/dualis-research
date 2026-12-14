@@ -1,7 +1,6 @@
 import { companyProfile } from "./dimensions/company-profile";
 import { consensusDim } from "./dimensions/consensus";
 import { contentAccounts } from "./dimensions/content-accounts";
-import { contentDispatch } from "./dimensions/content-dispatch";
 import { contentDrafts } from "./dimensions/content-drafts";
 import { contentIdeas } from "./dimensions/content-ideas";
 import { contentPicks } from "./dimensions/content-picks";
@@ -9,7 +8,6 @@ import { contentVisuals } from "./dimensions/content-visuals";
 import { contentPosts } from "./dimensions/content-posts";
 import { coverPhotos } from "./dimensions/cover-photos";
 import { researchSummary } from "./dimensions/research-summary";
-import { contentReplies } from "./dimensions/content-replies";
 import { contentVoices } from "./dimensions/content-voices";
 import { news } from "./dimensions/news";
 import { newsHistory } from "./dimensions/news/history";
@@ -28,7 +26,6 @@ import { kpiReversalDim } from "./dimensions/kpi-reversal";
 import { signalsDim } from "./dimensions/signals";
 import { stockStoryDim } from "./dimensions/stock-story";
 import { signalAlertsDim } from "./dimensions/signal-alerts";
-import { growthBriefDim } from "./dimensions/growth-brief";
 import { growthOutreach } from "./dimensions/growth-outreach";
 import { sandboxAccounts } from "./dimensions/sandbox-accounts";
 import { sandboxPosts } from "./dimensions/sandbox-posts";
@@ -74,10 +71,9 @@ import type { Dimension } from "./types";
  * Content ideas after content-voices (the day's Ideas, scored per channel x format); content-picks after it files the day's 2 posts (best X post, best Substack Note); content-drafts after it writes the drafts Thierry asked for and the picks; content-visuals after it draws each drafted Idea's chart, card, video and news capture.
  * Intraday price (5-minute bars, Yahoo) alone in its stage right after price (Yahoo rate limit): it moves gold.quotes to the latest 5-minute price, so EV, valuation, every judge and the live test read the real price, and market reaction the price at the minute a news item lands.
  * Sandbox accounts and posts after content-visuals (Kevin 2026-11-11; signals only since 2026-11-13): each fake account writes 5 posts a day on the day's best signal Ideas, text and picture, from the skills (content-matrix); sandbox-visuals draws each post's picture; sandbox-image-fix (skill image-correction) looks at each picture and corrects its spec until clean (3 passes); sandbox-review (skill content-review) reads them, edits the writing skills on a failure and the day is written again (3 rounds max). A connected X account publishes them (x-publish, below).
- * Growth brief last: it reads the subscriber count and outreach the two before it just rebuilt.
  * X publish (Kevin 2026-11-13) runs ONLY when named (x-publish.yml, every hour): it posts for real on X, and two runs at
  * once would race the account's rotating token, so `all`, `core` and `growth` never include it.
- * Signal alerts right after signals: a Signal Change landing on a strong signal goes to Kevin and Thierry with its picture (a reader of steps C to E, no judgment of its own).
+ * Signal alerts right after signals: a Signal Change landing on a strong signal goes to Kevin and Thierry by email (a reader of steps C to E, no judgment of its own).
  * Translate after news history: every non-English news or filing title gets its English, once (Kevin 2026-11-25).
  * News history (NEWS-HISTORY-1123) after news, in its own stage: 10 years of Google News per analysed ticker, each month read once, so the Price Drivers see the news around every past move.
  * Daily email (DAILY-EMAIL-1123) runs only when named, last: the one daily run (02:00 UTC, `all,daily-email`) names it
@@ -86,12 +82,12 @@ import type { Dimension } from "./types";
  * judge and verdicts, an urgent email per critical item, never the morning digest.
  * Emphasis after them (Kevin 2026-11-23): a second Claude pass bolds the key words of every text Claude wrote for the console.
  */
-export const DIMENSIONS: readonly Dimension[] = [watchlist, portfolio, companyProfile, news, newsHistory, translateDim, onedrive, price, intradayPrice, filingsDimension, filingDocumentsDim, onedriveFilings, earnings, financials, consensusDim, peersDim, fxDim, valuationDim, marketReactionDim, eventTextsDim, kpiDriversDim, analysis, kpiReversalDim, signalsDim, stockStoryDim, signalAlertsDim, emphasisDim, eventSummariesDim, contentAccounts, contentPosts, coverPhotos, researchSummary, contentVoices, contentIdeas, contentPicks, contentDrafts, contentVisuals, sandboxAccounts, sandboxPosts, sandboxVisuals, sandboxImageFix, sandboxReview, contentDispatch, contentReplies, growthOutreach, substackNetwork, growthBriefDim, xPublish, dailyEmailDim, newsAlertDim];
+export const DIMENSIONS: readonly Dimension[] = [watchlist, portfolio, companyProfile, news, newsHistory, translateDim, onedrive, price, intradayPrice, filingsDimension, filingDocumentsDim, onedriveFilings, earnings, financials, consensusDim, peersDim, fxDim, valuationDim, marketReactionDim, eventTextsDim, kpiDriversDim, analysis, kpiReversalDim, signalsDim, stockStoryDim, signalAlertsDim, emphasisDim, eventSummariesDim, contentAccounts, contentPosts, coverPhotos, researchSummary, contentVoices, contentIdeas, contentPicks, contentDrafts, contentVisuals, sandboxAccounts, sandboxPosts, sandboxVisuals, sandboxImageFix, sandboxReview, growthOutreach, substackNetwork, xPublish, dailyEmailDim, newsAlertDim];
 
 /**
  * Growth and content dimensions (Substack crawl, outreach, posts, voices, drafts); `core` = everything else, the analysis chain.
  */
-export const GROWTH_DIMENSIONS: readonly string[] = ["content-accounts", "content-posts", "cover-photos", "research-summary", "content-voices", "content-ideas", "content-picks", "content-drafts", "content-visuals", "sandbox-accounts", "content-dispatch", "content-replies", "growth-outreach", "substack-network", "growth-brief"];
+export const GROWTH_DIMENSIONS: readonly string[] = ["content-accounts", "content-posts", "cover-photos", "research-summary", "content-voices", "content-ideas", "content-picks", "content-drafts", "content-visuals", "sandbox-accounts", "growth-outreach", "substack-network"];
 
 /**
  * Stages of a collect (Kevin 2026-11-06: « comment speeder x10 »): the dimensions of one stage run at the same time,

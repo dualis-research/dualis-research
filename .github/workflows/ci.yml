@@ -66,24 +66,3 @@ jobs:
           gz=$(grep -o 'gzip: [0-9.]* KiB' dry.log | grep -o '[0-9.]*')
           echo "Worker gzip size: ${gz} KiB"
           awk -v s="$gz" 'BEGIN { exit (s > 3072) }' || { echo "::error::Worker is ${gz} KiB gzipped, over the 3 MiB free plan limit"; exit 1; }
-
-  wa:
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: wa
-    steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 12.16.1
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: pnpm
-          cache-dependency-path: wa/pnpm-lock.yaml
-      - run: pnpm install --frozen-lockfile
-      - name: Typecheck (service + the shared web/src/whatsapp logic)
-        run: pnpm typecheck
-      - name: Bundle
-        run: pnpm build

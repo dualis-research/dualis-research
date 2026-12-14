@@ -2,7 +2,7 @@ import { isoDate } from "@/collectors/markets";
 import { CONSOLE_URL } from "@/console-url";
 import { GOAL, planned, progress } from "./goal";
 
-/** Pure growth figures, shared by the Growth page and the morning WhatsApp brief: one computation, two surfaces. */
+/** Pure growth figures, read by the Growth page. */
 
 type OutreachLike = { status: string; statusAt: Date | null; recommendsUsSince: Date | null } | null;
 
@@ -65,31 +65,4 @@ export function growthBrief(audience: { date: string; subscribers: number }[], l
     actual: audience.filter((a) => a.date >= GOAL.startDate).map((a) => ({ date: a.date, value: a.subscribers })),
     plan: [GOAL.startDate, GOAL.endDate].map((date) => ({ date, value: planned(date) })),
   };
-}
-
-export const GROWTH_PAGE_URL = `${CONSOLE_URL}/growth`;
-
-/** Subscribers gained per day since the goal's start, rounded to the unit: the « +N/day » of the brief. */
-export function perDaySoFar(b: Pick<GrowthBrief, "countedOn" | "date" | "gained">): number {
-  const since = b.countedOn ?? b.date;
-  const days = Math.max(1, Math.round((Date.parse(`${since}T00:00:00Z`) - Date.parse(`${GOAL.startDate}T00:00:00Z`)) / 86_400_000));
-  return Math.round(b.gained / days);
-}
-
-/** The WhatsApp caption under the chart. Short lines, figures first. */
-export function briefText(b: GrowthBrief): string {
-  // Kevin's own layout, 2026-11-09: the brand + day as title, the win first, then what each day needs from now on.
-  const perDay = perDaySoFar(b);
-  return [
-    `*Dualis Research - ${dayLabel(b.date)}*`,
-    "",
-    `🎉Celebration: ${fmt(b.current)} subscribers, ${perDay >= 0 ? "+" : ""}${fmt(perDay)}/day since ${dayLabel(GOAL.startDate)}`,
-    "",
-    `💪Goal ${fmt(GOAL.target)} by ${dayLabel(GOAL.endDate)}: +${fmt(b.perDayNeeded)}/day from now on`,
-    "",
-    // Kevin 2026-11-11: how many times faster than today's pace, only when we must speed up (needed / so far, the two
-    // figures above, rounded). No pace yet (0 or less a day) = no multiple to state.
-    ...(perDay > 0 && Math.round(b.perDayNeeded / perDay) > 1 ? [`➡️ x${fmt(Math.round(b.perDayNeeded / perDay))} speed needed`, ""] : []),
-    `Details: ${GROWTH_PAGE_URL}`,
-  ].join("\n");
 }
