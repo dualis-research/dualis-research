@@ -158,7 +158,7 @@ export const renderSource: Source = {
     // The same frame as the Sandbox (Kevin 2026-11-12): the narrative and its 1-3 drivers reversing now, one chart each.
     const story = charted && input.symbol ? await storyBreak(ctx.db, input.symbol, ctx.complete) : null;
     if (story) {
-      // WhatsApp drafts: the house look, an X post in the X format, a Note in the Substack one.
+      // Drafts: the house look, an X post in the X format, a Note in the Substack one.
       const pic = await drawStoryBreak(story, { tone: "balanced", channel: kind === "x-chart" ? "x" : "substack" });
       rendered.set(subject, { file: pic.file, mime: "image/png", width: pic.width, height: pic.height, sourceUrl: null, caption: pic.caption });
       return { request: { version: VISUALS_VERSION, ideaId, kind, input: summary(input), storyBreak: story.drivers.map((d) => `${d.title}: ${d.tag}`) }, httpStatus: null, payload: { mime: "image/png", width: pic.width, height: pic.height, sizeBytes: pic.file.length } };

@@ -1,5 +1,5 @@
 /**
- * When a Signal Change is worth a WhatsApp: only when a STRONG signal appears (Thierry 2026-11-11: « I should only get
+ * When a Signal Change is worth an email: only when a STRONG signal appears (Thierry 2026-11-11: « I should only get
  * [a message] for a really strong signal. Otherwise i can just check myself »; narrows Kevin's 2026-11-09 « gets better »).
  * - no signal (none / noise) or weak -> strong
  * - a side flip (BUY <-> SELL) that lands strong

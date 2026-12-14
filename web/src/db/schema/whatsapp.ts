@@ -5,7 +5,9 @@ import { ops } from "./ops";
 import { silver } from "./silver";
 
 /**
- * WhatsApp dimension: Dualis's own linked device on an existing number (see `wa/README.md`).
+ * DELETED 2026-12-13 (Kevin: « supprime ça, on ne l'utilise plus »): the WhatsApp service, its dimensions and its
+ * console card are gone. These tables stay as unread history (additive migrations only); nothing writes them.
+ * Was: WhatsApp dimension, Dualis's own linked device on an existing number.
  * - bronze.fetches, dimension "whatsapp": every raw message, receipt, media download (source "whatsapp"), every voice
  *   transcript (source "whisper") and every send result or refusal (source "whatsapp", subject "send:<outbox id>").
  * - silver.whatsapp_messages: one row per WhatsApp message id, both directions, allowlisted contacts only.

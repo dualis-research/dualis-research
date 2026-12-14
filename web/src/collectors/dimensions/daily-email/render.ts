@@ -17,17 +17,17 @@ export const FOOTER = "Not investment advice. A summary of public news and filin
 export const KINDS: readonly DigestItem["kind"][] = ["filing", "news", "industry"];
 const KIND_LABEL: Record<DigestItem["kind"], string> = { filing: "Filing", news: "Company news", industry: "Industry" };
 
-const INK = "#1A1640";
-const INDIGO = "#2B2463";
-const MUTED = "#6b6880";
+export const INK = "#1A1640";
+export const INDIGO = "#2B2463";
+export const MUTED = "#6b6880";
 const ON_DARK = "#C9C6E0";
-const FONT = "-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif";
+export const FONT = "-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 /** "2026-11-24" -> "Nov 24". */
 export const shortDay = (day: string) => `${MONTHS[Number(day.slice(5, 7)) - 1]} ${Number(day.slice(8, 10))}`;
 
-const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+export const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 /** Never a long dash in what we send (copy rule), whatever the model wrote. */
 export const noDash = (s: string) => s.replace(/\s*[—–]\s*/g, ", ");
 /** `**word**` (the judge's bold) -> <strong>, the rest escaped. */
@@ -52,7 +52,7 @@ const markUrl = (assets: string) => `${assets}/mark-white.png`;
 const icon = (assets: string, k: DigestItem["kind"], size: number) =>
   `<img src="${esc(`${assets}/icons/${k}.png`)}" width="${size}" height="${size}" alt="${KIND_LABEL[k]}" title="${KIND_LABEL[k]}" style="display:inline-block;vertical-align:middle;border:0;width:${size}px;height:${size}px;">`;
 
-const headerBand = (assets: string, day: string) =>
+export const headerBand = (assets: string, day: string) =>
   band(
     `<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
 <td style="vertical-align:middle;"><img src="${esc(markUrl(assets))}" width="22" height="22" alt="" style="display:inline-block;vertical-align:middle;border:0;">
@@ -62,7 +62,7 @@ const headerBand = (assets: string, day: string) =>
     "12px 16px",
   );
 
-const footerBand = (assets: string, words: string) =>
+export const footerBand = (assets: string, words: string) =>
   band(
     `<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
 <td style="width:22px;vertical-align:top;padding-top:2px;"><img src="${esc(markUrl(assets))}" width="14" height="14" alt="" style="display:block;border:0;"></td>
@@ -71,12 +71,12 @@ const footerBand = (assets: string, words: string) =>
     "12px 16px",
   );
 
-const page = (rows: string[]) => `<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body style="margin:0;padding:0;background:#f4f3f8;">
+export const page = (rows: string[]) => `<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body style="margin:0;padding:0;background:#f4f3f8;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="width:100%;max-width:640px;margin:0 auto;background:#ffffff;border-collapse:collapse;table-layout:fixed;">
 ${rows.join("\n")}
 </table></body></html>`;
 
-const companyRow = (g: { symbol: string; company: string; logo: string | null }, margin: string) =>
+export const companyRow = (g: { symbol: string; company: string; logo: string | null }, margin: string) =>
   `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:${margin};"><tr>${
     g.logo
       ? `<td style="vertical-align:middle;padding-right:12px;"><img src="${esc(g.logo)}" width="36" height="36" alt="" style="display:block;width:36px;height:36px;border-radius:8px;border:1px solid #e6e4ef;background:#ffffff;object-fit:contain;"></td>`

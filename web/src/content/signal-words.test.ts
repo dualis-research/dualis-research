@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { signalAlert } from "./messages";
 import { gapOf, positionReturn, signalWords, tagWord } from "./signal-words";
 
 describe("signal words (Thierry's terms)", () => {
@@ -16,10 +15,6 @@ describe("signal words (Thierry's terms)", () => {
     expect(gapOf(null, 24)).toBeNull();
   });
 
-  it("the WhatsApp signal is the Signal Change: the new signal, its Update Note, the why page", () => {
-    const text = signalAlert({ symbol: "4238.T", fromSignal: "none", fromStrength: "noise", toSignal: "BUY", toStrength: "strong", updateNote: "Orders turn up." }, "Miraial");
-    expect(text.split("\n")).toEqual(["*4238.T* (Miraial): Strong BUY, was no signal.", "Orders turn up.", expect.stringMatching(/^Why: https:\/\/.+\/tickers\/4238\.T$/)]);
-  });
 });
 
 describe("position return", () => {
