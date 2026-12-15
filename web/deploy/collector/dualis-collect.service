@@ -9,4 +9,5 @@ User=deploy
 # limit in minutes, and the email (which ran last) then left hours late. "-" = the analysis runs even if the email fails.
 ExecStart=-/usr/local/bin/dualis-collect news,filings,translate,daily-email schedule email
 ExecStart=/usr/local/bin/dualis-collect all schedule collect
-TimeoutStartSec=6h
+# 49 tickers from A to F take more than 6 hours on a day with many events: the run was cut at 6h (2026-12-15).
+TimeoutStartSec=20h
