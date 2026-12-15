@@ -41,10 +41,10 @@ claude=()
 log=$(mktemp)
 trap 'rm -f "$log"' EXIT
 status=0
-docker run --rm --name "dualis-$lock-$$" --network host --memory 1500m --memory-swap 3g \
+docker run --rm --name "dualis-$lock-$$" --network host --memory 1900m --memory-swap 3g \
   --env-file "$env_file" "${claude[@]}" \
   -e COLLECT_TRIGGER="$trigger" -e COLLECT_ONLY="${COLLECT_ONLY:-}" -e DAILY_EMAIL_MODE="${DAILY_EMAIL_MODE:-}" -e URGENT_ALERT_MODE="${URGENT_ALERT_MODE:-}" \
-  -e NODE_OPTIONS=--max-old-space-size=1100 \
+  -e NODE_OPTIONS=--max-old-space-size=1400 \
   -v "$root/repo:/repo" -v "$root/pnpm:/pnpm" -v "$root/home:/home/node" \
   dualis-collector sh -c "pnpm install --frozen-lockfile --silent && pnpm collect '$dims'" 2>&1 | tee "$log" || status=$?
 if [ "$attempt" -lt 3 ] && grep -aq "hit your .* limit" "$log"; then

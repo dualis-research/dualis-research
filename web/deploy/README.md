@@ -21,4 +21,4 @@ plan allows 10 ms of CPU per request and an Analysis page costs 150-1,000 ms (pa
 
 ## Backups
 
-`dualis-backup` (copied to `/usr/local/bin` by hand, run at 02:30 UTC by `/etc/cron.d/dualis-backup`, log `/var/log/dualis-backup.log`) writes a nightly `pg_dump` to `/srv/backups` and keeps 2 (a dump is ~0.85 GB and grows; 4 filled the disk to 85%, 2026-12-14). Old dumps are removed before the new one is written, and no dump is written under 6 GB free: a full disk stops Postgres and the public site with it.
+`dualis-backup` (copied to `/usr/local/bin` by hand, run at 02:30 UTC by `/etc/cron.d/dualis-backup`, log `/var/log/dualis-backup.log`) writes a nightly `pg_dump` to `/srv/backups` and keeps 1 (a dump is ~4 GB and grows with the database; Hetzner's 7 daily server backups sit beside it). Old dumps are removed before the new one is written, and no dump is written under 6 GB free: a full disk stops Postgres and the public site with it.

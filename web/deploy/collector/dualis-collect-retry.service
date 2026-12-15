@@ -6,4 +6,5 @@ After=docker.service
 Type=oneshot
 User=deploy
 ExecStart=/usr/local/bin/dualis-collect-retry
-TimeoutStartSec=6h
+# 49 tickers from A to F take more than 6 hours on a day with many events: the run was cut at 6h (2026-12-15).
+TimeoutStartSec=20h
