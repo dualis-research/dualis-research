@@ -14,7 +14,7 @@ import { verifyQuote } from "../filing-documents/read";
 import { stripDashes } from "@/llm/dashes";
 import { notesText } from "@/inputs/notes";
 import { analysedSymbols } from "../watchlist";
-import { CHAIN, changeRows, driverTests, eventRows, kpiChange, kpiPeriods, kpiValue, measureKpi, parseFormula, periodEnd, periodWords, verdictRows, type CandidateChange, type JudgedMove } from "./steps";
+import { CHAIN, changeRows, driverTests, eventRows, kpiChange, kpiPeriods, kpiValue, measureKpi, parseFormula, periodEnd, periodWords, storedRows, verdictRows, type CandidateChange, type JudgedMove } from "./steps";
 import { aboutEvents, eventTexts, readEvents, type EventReading } from "./readings";
 import { HISTORY_YEARS } from "@/collectors/history";
 
@@ -590,7 +590,7 @@ export async function judgeKpis(db: Db, complete: Complete, symbol: string): Pro
       const tests = driverTests(rows, windowMoves);
       const verdict = await verdictOf(db, complete, symbol, k, tableText(verdictRows(rows, events), null, [], bench), testsText(tests, rows, windowMoves), notes);
       const last = [...rows].reverse().find((r) => r.kpiMoved === true);
-      drivers.push({ ...k, ...verdict, measure: null, periods: [], rows, tests, direction: last ? (last.changeUp ? "up" : "down") : null });
+      drivers.push({ ...k, ...verdict, measure: null, periods: [], rows: storedRows(rows), tests, direction: last ? (last.changeUp ? "up" : "down") : null });
       continue;
     }
     // The KPI's values: from what is stored, else read in the reports.
@@ -620,7 +620,7 @@ export async function judgeKpis(db: Db, complete: Complete, symbol: string): Pro
     const tests = driverTests(rows, windowMoves);
     const verdict = await verdictOf(db, complete, symbol, k, tableText(verdictRows(rows, events), measured?.measure ?? null, periods, bench), testsText(tests, rows, windowMoves), notes);
     const last = [...periods].reverse().find((p) => p.change !== null);
-    drivers.push({ ...k, ...verdict, measure: measured?.measure ?? null, periods, rows, tests, direction: last ? (last.change! >= 0 ? "up" : "down") : null });
+    drivers.push({ ...k, ...verdict, measure: measured?.measure ?? null, periods, rows: storedRows(rows), tests, direction: last ? (last.change! >= 0 ? "up" : "down") : null });
   }
   // The quiet events' sentences and what each news item is about are written by `event-summaries`, the last stage (the
   // reader's, no step reads them: written here they used up the Claude limit before the next tickers' steps A to F,

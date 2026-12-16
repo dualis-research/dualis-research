@@ -219,6 +219,14 @@ export function verdictRows(rows: KpiEventRow[], events: Pick<GoldDriverEvent, "
 }
 
 /**
+ * The rows kept with a driver (bronze answer, `gold.kpi_drivers.rows`): the events the candidate was measured or
+ * changed on. Every reader takes those only. Before, each driver kept one row per event of 10 years: 21 candidates x
+ * 15,739 events for Coupang made an answer no heap could hold, and the nightly run died there three times (2026-12-16);
+ * Calumet's was 198 MB a run.
+ */
+export const storedRows = (rows: KpiEventRow[]): KpiEventRow[] => rows.filter((r) => r.kpiMoved !== null);
+
+/**
  * Step B's two tests, counted by code from the rows; the confidence is the AI's.
  * A = each significant change of the candidate: did the price make a significant unbiased move on it (the day of, else
  *     the week after), the expected way?

@@ -12,7 +12,7 @@ import { NO_REACTION, reversal, seedNote, setReversal } from "@/test/price-drive
 import type { StoredSeries } from "./dimensions/analysis/series";
 import { aboutEvents, readEvents } from "./dimensions/kpi-drivers/readings";
 import type { GoldDriverEvent } from "@/db/schema/analysis";
-import { driverTests, eventRows, judgeChanges, kpiPeriods, verdictRows, VERDICT_SYSTEM, kpiSource, measureKpi, parseCandidates, parseFormula, promoteKpis, type KpiPayload } from "./dimensions/kpi-drivers";
+import { driverTests, eventRows, judgeChanges, kpiPeriods, storedRows, verdictRows, VERDICT_SYSTEM, kpiSource, measureKpi, parseCandidates, parseFormula, promoteKpis, type KpiPayload } from "./dimensions/kpi-drivers";
 import { promoteSummaries, summariesSource } from "./dimensions/event-summaries";
 import { tradingDayOf } from "./markets";
 import { marketReactionSource, promoteMarketReactions } from "./dimensions/market-reaction";
@@ -97,6 +97,9 @@ describe("step B, the code half: when a candidate changed, each event crossed wi
     // The tests still count every row, and the prompt says what the table holds.
     expect(driverTests(rows, [{ id: "M-down", direction: "down" as const }])).toMatchObject({ changes: 1, moves: 1 });
     expect(VERDICT_SYSTEM).toContain("every other event is left out");
+    // What is kept with the driver: the events it was measured on, never one row per event of 10 years
+    // (2026-12-16: Coupang's 21 candidates x 15,739 events, the nightly run out of memory three times).
+    expect(storedRows(rows).map((r) => r.sourceId)).toEqual(["C"]);
   });
 
   it("reads a figure the company renamed over the years as ONE series (Thierry 2026-12-05: services revenue showed 5 half years of 20)", () => {
@@ -382,11 +385,11 @@ describe("steps A and B end to end on the stored events and moves", () => {
     expect(ks[0].periods.map((p) => p.period)).toEqual(["2024-03", "2025-03"]);
     expect(ks[0].periods[1]).toMatchObject({ significant: true, releaseId: warning.id, why: "margin fell 8 points, its largest drop" });
     expect(pw(ks[0])).toMatchObject({ kpiMoved: true, priceMoved: true, result: "confirms", period: "2025-03" });
-    expect(pw(ks[1])).toMatchObject({ kpiMoved: null, priceMoved: true, result: "other-cause" });
-    // The same price move under every KPI.
-    for (const f of ["reaction", "z", "moveId", "stock"] as const) expect(pw(ks[0])[f]).toEqual(pw(ks[1])[f]);
-    // The report after the warning no longer counts the same move twice.
-    expect(ks[0].rows.find((r) => r.day === day(510))).toMatchObject({ kpiMoved: null });
+    // A driver keeps only the events it was measured or changed on: the warning says nothing of the second KPI,
+    // and the report after the warning no longer counts the same move twice.
+    expect(pw(ks[1])).toBeUndefined();
+    expect(ks[0].rows.find((r) => r.day === day(510))).toBeUndefined();
+    for (const k of ks) expect(k.rows.every((r) => r.kpiMoved !== null)).toBe(true);
     expect(ks[0].reason).toBe("Thin: the price moved on other facts.");
     // Stored once: a second run asks nothing, even after Thierry said something new (his inputs are in no key).
     const before = calls;
