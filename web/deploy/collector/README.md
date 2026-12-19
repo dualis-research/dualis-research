@@ -13,6 +13,12 @@ GitHub Actions' schedule or Kevin's Claude account.
 | `dualis-collect-retry` (+ `dualis-limit-reset`) | `/usr/local/bin` | every 5 min: a run the Claude limit stopped starts again 2 min after the reset Claude announced (3 retries at most) |
 | timers | `/etc/systemd/system/dualis-*.timer` | 02:00 UTC the morning email first (`news,filings,translate,daily-email`, lock `email`), then `all`; 00/06/12/18:40 UTC critical news; hourly 03:10-16:10 UTC X posting; every 5 min the retries |
 
+## Compute freeze (since 2026-12-19)
+
+Thierry froze every run but the watchlist news email (`web/src/collectors/freeze.ts`): the timers still fire, but the
+`all` run, X posting and any other run exit at once (« compute frozen » in the log); the 02:00 UTC email run and the
+6-hourly urgent check run as before. Lifted only on his word, by setting `COMPUTE_FROZEN` to false in a PR.
+
 ## Sign in to a Claude subscription (once per account)
 
 On the server: `dualis-claude-login`. It prints a link; the account's owner opens it, signs in to Claude, and pastes

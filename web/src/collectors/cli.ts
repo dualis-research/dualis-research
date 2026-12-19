@@ -2,6 +2,7 @@ import { connectNode } from "@/db/node";
 import { kpiDrivers } from "@/db/schema/analysis";
 import { completeWithSubscription } from "@/llm/complete";
 import { analysedSymbols } from "./dimensions/watchlist";
+import { allowedWhileFrozen, COMPUTE_FROZEN } from "./freeze";
 import { blocksFor, DIMENSIONS, dimensionsFor, newTickersFirst, stagesFor } from "./registry";
 import { runDimension, type RunReport } from "./runner";
 import type { Dimension } from "./types";
@@ -13,7 +14,15 @@ import type { Dimension } from "./types";
 async function main() {
   const arg = process.argv[2];
   if (!arg) throw new Error(`usage: pnpm collect <${["all", "core", "growth", "from:<dimension>", ...DIMENSIONS.map((d) => d.name)].join("|")}>`);
-  const stages = stagesFor(dimensionsFor(arg));
+  const asked = dimensionsFor(arg);
+  // Compute freeze (Thierry 2026-12-19, freeze.ts): only the watchlist news email runs until he lifts it.
+  const allowed = allowedWhileFrozen(asked);
+  if (COMPUTE_FROZEN) {
+    const skipped = asked.filter((d) => !allowed.includes(d)).map((d) => d.name);
+    if (skipped.length) console.log(`[collector] compute frozen (freeze.ts): skipped ${skipped.join(", ")}`);
+    if (!allowed.length) return;
+  }
+  const stages = stagesFor(allowed);
   const trigger = process.env.COLLECT_TRIGGER ?? "local";
   const ciUrl = process.env.GITHUB_RUN_ID
     ? `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}`
