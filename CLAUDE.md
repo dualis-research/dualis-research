@@ -18,6 +18,7 @@ Independent equity research brand for **Thierry Matin** (client, friend, product
 4. **Substack articles**: one homogeneous look, inspired by the references.
 
 ## Working rules
+- **COMPUTE FROZEN since 2026-12-19 (Thierry: « pause all compute use from the Dualis Console… until I say so », he is re-architecting the console).** Only the watchlist news email runs (the 02:00 UTC morning email and the urgent watchlist email, with their news / filings / translate scan); every other `pnpm collect` run (the `all` chain A to F, Growth, sandbox, X posting, one dimension by hand) does nothing (`web/src/collectors/freeze.ts`). Never lift it, widen it or start other compute without Thierry's own word.
 - **Nobody clicks (Kevin 2026-11-18, caps): Thierry works through his Claude Desktop, Kevin through Conductor (Claude Code).** Every change (design system, site, console, skills) is asked in plain words to Claude Code, which opens a PR and merges it once green: Thierry's = the **Code tab of his Claude Desktop** (cloud session on this repo, his GitHub account in the `dualis-research` org; Kevin 2026-11-29, « supprime tous les circuits maison »: no home-made edit pipeline, the connector edits nothing); never a console button, form or « Edit » for a human to click, never a step list for a human to follow when a Claude can do it.
 - Proactive: improve whatever grows revenue, follow Thierry's direction updates, get his feedback daily on new content.
 - **$0 spend this month.** Free tiers only.
