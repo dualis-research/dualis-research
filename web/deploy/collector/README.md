@@ -30,5 +30,14 @@ the code shown back into the terminal. The token is saved on the server only.
 `sudo -u deploy dualis-collect core` (or `COLLECT_ONLY=1161.HK sudo -u deploy --preserve-env=COLLECT_ONLY dualis-collect kpi-drivers,analysis`).
 Logs: `journalctl -u dualis-collect -n 200`. Run health: the console's Data page, as before.
 
+## « Is the run finished? What uses my Claude plan? » (asked 2026-12-19)
+
+Any Claude with the server key answers it, no one else needed (`ssh root@46.225.102.182`, DB user / name from `docker exec dualis-pg printenv POSTGRES_USER POSTGRES_DB`):
+1. Finished? `systemctl status dualis-collect --no-pager` (inactive + `status=0/SUCCESS` = done; the line « since » = when) and `systemctl list-timers | grep dualis` (next runs).
+2. What ran, what failed and why: `ops.runs` (dimension, status, started_at, finished_at, trigger) joined to `ops.run_sources.errors` (one message per failed subject).
+3. Coverage: `gold.tickers.analysed` vs tickers with a row in `gold.narratives`, `gold.signals`, `gold.stock_story`. No narrative with no strong / weak Price Driver is by design.
+4. What uses the plan: `silver.judgments` per `split_part(question_key, ':', 1)` and day: the biggest keys are the cost. A backlog left = rows still to judge (e.g. `gold.driver_events` vs `gold.event_readings` for the event summaries).
+Then lay out the figures and the options (keep, slow down, limit) and let the owner choose.
+
 A change to a file of this folder is copied to the server by hand (`scp`, then `docker build -t dualis-collector /srv/collector/build`
 for the Dockerfile, `systemctl daemon-reload` for a unit): the deploy key can only ship the console.
