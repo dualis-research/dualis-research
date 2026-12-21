@@ -6,8 +6,8 @@
 set -euo pipefail
 [ "$(id -u)" = 0 ] || { echo "rekey: run it as root"; exit 1; }
 
-# The console deploy (GitHub secret CONSOLE_DEPLOY_KEY holds its private half): may only run the deploy hook.
-DEPLOY='command="/srv/console/deploy-hook.sh",no-port-forwarding,no-X11-forwarding,no-agent-forwarding,no-pty ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIECsI0SuczEvzH28JSBEorUIFavZwbtYgkVBVUgfJSK6 dualis-console-deploy-2026-12-21'
+# The console deploy (made on Thierry's PC; GitHub secret CONSOLE_DEPLOY_KEY holds its private half): may only run the deploy hook.
+DEPLOY='command="/srv/console/deploy-hook.sh",no-port-forwarding,no-X11-forwarding,no-agent-forwarding,no-pty ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAireEGMqRSGoP2LqThvhfe4zyTH0AxkfAmCpkshy6bJ dualis-deploy'
 # Antoine's Mac (SHA256:UI6c9eVyEz2PLhI2Amw/1sa3ObYzlUaL5BQy4EG6MZM).
 ANTOINE='ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAlhQKUpND3f4qy95A0MS5oWn9/7LpX7oZWrjmJxGtCL antoine-dualis'
 
