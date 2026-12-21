@@ -40,19 +40,19 @@ describe("build requests", () => {
 });
 
 describe("the build gate", () => {
-  it("is off today: builds disabled and compute frozen", () => {
+  it("today: compute stays frozen, but builds (and only builds) are allowed", () => {
     expect(COMPUTE_FROZEN).toBe(true);
-    expect(buildsAllowed()).toBe(false);
-    expect(buildsAllowed({ enabled: true, frozen: true })).toBe(false);
+    expect(buildsAllowed()).toBe(true);
+    expect(buildsAllowed({ enabled: true, frozen: true, allowedWhileFrozen: false })).toBe(false);
     expect(buildsAllowed({ enabled: true, frozen: true, allowedWhileFrozen: true })).toBe(true);
     expect(buildsAllowed({ enabled: true, frozen: false })).toBe(true);
-    expect(buildsAllowed({ enabled: false, frozen: false })).toBe(false);
+    expect(buildsAllowed({ enabled: false, frozen: false, allowedWhileFrozen: false })).toBe(false);
   });
 
   it("never runs a queued request while frozen or disabled", async () => {
     await requestBuild(db, "MNRO", "u");
     const build = vi.fn();
-    for (const allowed of [buildsAllowed(), buildsAllowed({ enabled: true, frozen: true }), buildsAllowed({ enabled: false, frozen: false })]) {
+    for (const allowed of [buildsAllowed({ enabled: true, frozen: true, allowedWhileFrozen: false }), buildsAllowed({ enabled: true, frozen: true, allowedWhileFrozen: false }), buildsAllowed({ enabled: false, frozen: false, allowedWhileFrozen: false })]) {
       expect(await runOnce(db, { allowed, build })).toBe("off");
     }
     expect(build).not.toHaveBeenCalled();
