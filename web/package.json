@@ -12,7 +12,8 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx scripts/migrate.ts",
     "collect": "NODE_OPTIONS=\"--max-http-header-size=131072 $NODE_OPTIONS\" tsx src/collectors/cli.ts",
-    "private:push": "tsx scripts/private-push.ts"
+    "private:push": "tsx scripts/private-push.ts",
+    "desk": "tsx src/desk/cli.ts"
   },
   "dependencies": {
     "@clerk/nextjs": "7.9.24",
