@@ -21,7 +21,7 @@ urgent check run as before. Since his word of 2026-12-21 the website's content s
 run, `content-posts`, `cover-photos` and `research-summary` go through (his new Substack posts reach the site), the
 rest is skipped; the log names both lists. Lifted or widened only on his word, in a PR.
 
-## Desk builds: « Build model & IC report » (Antoine 2026-12-21, pending Thierry's OK)
+## Desk builds: « Build model & IC report » (Antoine 2026-12-21; Thierry approved usage of this feature only, relayed by Antoine 2026-12-21: builds run during the freeze)
 
 The Analysis page's button queues a row in `app.build_requests`; `dualis-desk` (every 10 min, `dualis-desk.timer`) runs
 `pnpm desk` (`web/src/desk/`): the oldest queued request, the Excel model then the initiating coverage report, both saved
