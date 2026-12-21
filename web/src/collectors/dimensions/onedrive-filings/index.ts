@@ -28,7 +28,7 @@ type FolderResult = { item: DriveItem; created: boolean };
 export type UploadResult = { filingId: string; name: string; created?: boolean; item?: DriveItem; error?: string };
 export type WritePayload = { symbol: string; folder: FolderResult; filingsFolder: FolderResult; uploads: UploadResult[] };
 
-async function companyFolder(db: Db, symbol: string): Promise<{ itemId: string } | null> {
+export async function companyFolder(db: Db, symbol: string): Promise<{ itemId: string } | null> {
   const [row] = await db
     .select({ itemId: onedriveFolders.itemId })
     .from(onedriveFolders)

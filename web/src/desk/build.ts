@@ -1,0 +1,252 @@
+import { execFile } from "node:child_process";
+import { appendFile, mkdir, readdir, readFile, rename, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
+import { query } from "@anthropic-ai/claude-agent-sdk";
+import { asc, desc, eq } from "drizzle-orm";
+import { SEC_HEADERS } from "@/collectors/markets";
+import { documentPages, documents } from "@/db/schema/documents";
+import * as gold from "@/db/schema/gold";
+import type { BuildRequest } from "@/db/schema/builds";
+import type { Db } from "@/db/types";
+import { safeName } from "@/onedrive/rules";
+import type { BuildOutcome } from "./requests";
+
+/**
+ * The desk builders, ported from Antoine's Mac desk (`model.sh`, `ic.sh`): Opus builds, a fresh Sonnet checks at least
+ * 25 numbers against the sources, one repair round (two for the IC report). Thierry's private documents (his model
+ * template, Model Builder, IC outline, process doc) come from `DESK_DOCS_DIR`, never from git. Claude = the server's
+ * signed-in subscription (`CLAUDE_OAUTH_TOKEN`, as `llm/complete.ts`), Python = `DESK_PYTHON` (openpyxl, pypdf,
+ * python-docx, matplotlib, yfinance), LibreOffice recalculates the workbook (Dockerfile in `deploy/collector`).
+ */
+
+const run = promisify(execFile);
+const HERE = fileURLToPath(new URL(".", import.meta.url));
+const SKILL = fileURLToPath(new URL("../../../.claude/skills/dualis-charts", import.meta.url));
+const OPUS = "opus";
+const SONNET = "sonnet";
+const BUILD_TOOLS = ["Bash", "Read", "Write", "Edit", "Glob", "Grep"];
+const WEB_TOOLS = ["WebSearch", "WebFetch"];
+
+export const REQUIRED_DOCS = ["Model Builder.docx", "IC.docx", "Dualis Reserach Process - Longs.docx"];
+const TEMPLATE = /^Dualis Model Template.*\.xlsx$/;
+
+export type Env = { docs: string; work: string; python: string; token: string };
+
+export function deskEnv(env: NodeJS.ProcessEnv): Env {
+  const need = (k: string) => env[k] || (() => { throw new Error(`${k} is not set (web/deploy/collector/README.md, « Desk builds »)`); })();
+  return { docs: need("DESK_DOCS_DIR"), work: need("DESK_WORK_DIR"), python: env.DESK_PYTHON || "python3", token: need("CLAUDE_OAUTH_TOKEN") };
+}
+
+const fill = (s: string, vars: Record<string, string>) => s.replace(/\{([A-Z0-9_]+)\}/g, (m, k: string) => vars[k] ?? m);
+const lastLine = async (file: string) => (await readFile(file, "utf8").catch(() => "")).trim().split("\n").pop() ?? "";
+const passed = async (file: string) => /^RESULT PASS/.test(await lastLine(file));
+const problems = async (file: string) => (await lastLine(file)).match(/(\d+)\s*\w*\s*$/)?.[1] ?? "some";
+
+/** One headless Claude session in `cwd`, its messages logged to `log`. Throws on an error (a usage limit included). */
+async function claude(env: Env, o: { prompt: string; model: string; tools: string[]; cwd: string; log: string }): Promise<string> {
+  const stream = query({
+    prompt: o.prompt,
+    options: {
+      model: o.model,
+      cwd: o.cwd,
+      additionalDirectories: [env.docs, SKILL, env.work],
+      tools: o.tools,
+      allowedTools: o.tools,
+      permissionMode: "dontAsk",
+      settingSources: [],
+      persistSession: false,
+      maxTurns: 500,
+      // Replaces the subprocess env: no ANTHROPIC_API_KEY can leak in (llm/complete.ts).
+      env: { PATH: process.env.PATH, HOME: process.env.HOME, CLAUDE_CODE_OAUTH_TOKEN: env.token },
+    },
+  });
+  for await (const m of stream) {
+    await appendFile(o.log, `${JSON.stringify(m)}\n`);
+    if (m.type !== "result") continue;
+    if (m.subtype !== "success" || m.is_error) throw new Error(`Claude ${o.model} failed: ${m.subtype === "success" ? m.result.slice(0, 300) : m.subtype}`);
+    return m.result;
+  }
+  throw new Error("Claude session ended without a result");
+}
+
+/** CIK (10 digits) from SEC's ticker map, or null: not an SEC filer. */
+async function secCik(symbol: string): Promise<string | null> {
+  const res = await fetch("https://www.sec.gov/files/company_tickers.json", { headers: SEC_HEADERS });
+  if (!res.ok) throw new Error(`SEC ticker map HTTP ${res.status}`);
+  const map = (await res.json()) as Record<string, { cik_str: number; ticker: string }>;
+  const hit = Object.values(map).find((v) => v.ticker.toUpperCase() === symbol.toUpperCase().replace(".", "-"));
+  return hit ? String(hit.cik_str).padStart(10, "0") : null;
+}
+
+const csv = (rows: unknown[][]) => rows.map((r) => r.map((v) => `"${String(v ?? "").replace(/"/g, '""')}"`).join(",")).join("\n");
+
+/** What the builders read from the console: its stored documents page by page, every filing's link, daily prices. */
+async function exportInputs(db: Db, symbol: string, dir: string): Promise<void> {
+  await mkdir(join(dir, "filings"), { recursive: true });
+  const docs = await db.select().from(documents).where(eq(documents.symbol, symbol)).orderBy(desc(documents.filedAt));
+  for (const d of docs) {
+    const pages = await db.select().from(documentPages).where(eq(documentPages.documentId, d.id)).orderBy(asc(documentPages.page));
+    const head = `# ${d.title}\n\n${d.form ?? ""} filed ${d.filedAt.toISOString().slice(0, 10)}, ${d.registry}${d.viewUrl ? `, ${d.viewUrl}` : ""}\n`;
+    const name = safeName(`${d.filedAt.toISOString().slice(0, 10)} ${d.form ?? d.kind} ${d.title}`, 120);
+    await writeFile(join(dir, "filings", `${name}.md`), [head, ...pages.map((p) => `\n## Page ${p.page}\n\n${p.text}`)].join("\n"));
+  }
+  const filings = await db.select().from(gold.filings).where(eq(gold.filings.symbol, symbol)).orderBy(desc(gold.filings.filedAt));
+  await writeFile(join(dir, "filings.csv"), csv([["filed", "registry", "form", "title", "url"], ...filings.map((f) => [f.filedAt.toISOString().slice(0, 10), f.registry, f.form, f.title, f.url])]));
+  const bars = await db.select().from(gold.priceBars).where(eq(gold.priceBars.symbol, symbol)).orderBy(asc(gold.priceBars.date));
+  await writeFile(join(dir, "prices.csv"), csv([["date", "open", "high", "low", "close", "volume"], ...bars.map((b) => [b.date, b.open, b.high, b.low, b.close, b.volume])]));
+}
+
+type Step = { status: "ready" | "needs_review" | "failed"; note: string; file?: string };
+
+async function buildModel(env: Env, v: Record<string, string>, out: string): Promise<Step> {
+  const { TICKER: T, DATE: D, NAME, CIK10 } = v;
+  const sec = CIK10 !== "none";
+  let prompt = fill(await readFile(join(HERE, "model_prompt.md"), "utf8"), { ...v, OUT: out });
+  const tools = sec ? BUILD_TOOLS : [...BUILD_TOOLS, ...WEB_TOOLS];
+  const src = sec
+    ? `https://data.sec.gov/api/xbrl/companyfacts/CIK${CIK10}.json (header "User-Agent: ${v.SEC_UA}") or the documents in ${v.INPUTS}/filings`
+    : `the company's annual and interim report PDFs the builder saved in ${out}/sources/ (read them with ${env.python} -I and pypdf; fetch any missing one from the exchange or the company's investor-relations site)`;
+  if (!sec)
+    prompt += `
+
+## This company is NOT an SEC filer (no XBRL): overrides to the rules above
+- Numbers come from the company's own annual and interim reports (Hong Kong: https://www.hkexnews.hk and the company's investor-relations site; Japan: TDnet / EDINET; elsewhere the exchange or IR site). Use the documents in ${v.INPUTS}/filings first; download each report you use as a PDF into ${out}/sources/ (curl, or WebFetch to find the link) and read it with ${env.python} -I and pypdf.
+- If the company reports half-yearly, use half-years where the template expects quarters (at least 6 halves and 3 fiscal years), label the columns clearly, and say so in build.log.md.
+- Keep the reporting currency (state it in every sheet header); the share price for valuation comes from ${v.INPUTS}/prices.csv.
+- sources.csv: in place of xbrl_tag and accession, give the PDF file name and its page number.
+- verify_model.py checks the statements against numbers you typed into a small table read from the PDFs (file, page, value), never against SEC data.`;
+  const check = `You are the second, independent checker of a company model. Folder: ${out} (ticker ${T}, ${NAME}, CIK ${CIK10}). You did not build it; trust nothing in it. Python: ${env.python} -I.
+1. Open the recalculated workbook in ${out}/recalc/ with openpyxl (data_only=True) and sources.csv.
+2. Pick at least 25 historical numbers spread over income statement, balance sheet, cash flow and share counts, across different years. For each, fetch the value yourself from ${src}, and compare (tolerance 0.1 in the model's units).
+3. Check share counts and per-share numbers across years for splits applied to the wrong year; check that the downside case includes taxes owed on any asset sale and other liabilities named in the filings.
+4. Check every number in writeup.md against the workbook.
+Write ${out}/check.md: a table of every comparison (cell, model, source, match), then a list of problems with the fix. Last line exactly: RESULT PASS or RESULT FAIL <n problems>. Do not edit any other file.`;
+  const xlsx = join(out, `${T} Model - ${D}.xlsx`);
+  const log = join(out, "builder.jsonl");
+  const verify = () => run(env.python, ["-I", join(out, "verify_model.py")], { cwd: out, timeout: 20 * 60_000 }).then(() => true, () => false);
+  const checker = () => claude(env, { prompt: check, model: SONNET, tools: ["Bash", "Read", "Write", "Glob", "Grep"], cwd: out, log: join(out, "checker.jsonl") });
+
+  await claude(env, { prompt, model: OPUS, tools, cwd: out, log });
+  // gate 1: the builder's own verification must pass on the recalculated workbook
+  await verify();
+  if (!(await readdir(out)).includes(`${T} Model - ${D}.xlsx`)) return { status: "failed", note: "the model builder produced no workbook" };
+  await checker();
+  if (!(await passed(join(out, "check.md")))) {
+    // one repair round: the builder fixes what the checker found, then the checker runs again
+    await claude(env, {
+      prompt: `${prompt}\n\nA second checker found problems, listed in ${out}/check.md. Fix every one in the workbook, sources.csv and writeup.md, rerun verify_model.py until it passes, and keep the old workbook as '${T} Model - ${D} (before fix).xlsx'. Add what you changed and why to build.log.md.`,
+      model: OPUS,
+      tools,
+      cwd: out,
+      log,
+    });
+    await checker();
+  }
+  const verified = await verify();
+  if (verified && (await passed(join(out, "check.md")))) return { status: "ready", note: "model verified twice", file: xlsx };
+  return {
+    status: "needs_review",
+    note: `model: the second AI still found ${await problems(join(out, "check.md"))} problem(s) after one repair round${verified ? "" : "; the built-in checks also failed"}`,
+    file: xlsx,
+  };
+}
+
+async function buildIc(env: Env, v: Record<string, string>, out: string): Promise<Step> {
+  const { TICKER: T, NAME } = v;
+  await mkdir(join(out, "charts"), { recursive: true });
+  await mkdir(join(out, "sources"), { recursive: true });
+  const prompt = fill(await readFile(join(HERE, "ic_prompt.md"), "utf8"), { ...v, OUT: out });
+  const tools = [...BUILD_TOOLS, ...WEB_TOOLS];
+  const check = `You are the second, independent checker of an initiating coverage report. Folder: ${out} (ticker ${T}, ${NAME}). You did not write it; trust nothing in it. Python: ${env.python} -I.
+1. Coverage: read ${v.DOCS}/IC.docx (python-docx) and check that every bullet is answered in ${out}/report.md (segments, unit economics, KPIs, history, price chart with labeled inflection points, management backgrounds, insider ownership, pay alignment, delivery vs guidance table, insider buys chart, industry CAGR past and forward, value chain, where value accrues, competitors, substitutes, market shares and their trend, comps table).
+2. Numbers: pick at least 25 numbers and dated facts spread across all sections. For each, open the source named in ${out}/sources.csv yourself (a document in ${v.INPUTS}/filings, ${v.INPUTS}/prices.csv, the URL, or Yahoo Finance via yfinance; SEC requests need the header "User-Agent: ${v.SEC_UA}") and compare. Check that each labeled price move really happened on that date and that the event named is dated then.
+3. Look at every PNG in ${out}/charts: units on axes, nothing cut off or overlapping, claim titles, Dualis logo.
+3b. Visuals: count the charts and the tables in report.md; flag as a problem every table of numbers that a chart could show (the brief says visuals first: tables only for words) and any report with fewer than 12 exhibits.
+4. Style: no em dashes or en dashes in report.md, and no lexicon or terms-and-definitions section.
+4b. Sources: every external source must be the company's or a competitor's own filing or report, Yahoo Finance, IBISWorld, a Big 4 firm (Deloitte, PwC, EY, KPMG), a bulge-bracket bank (Goldman Sachs, Morgan Stanley, J.P. Morgan, BofA, Citi, Barclays, UBS, Deutsche Bank) a Big 3 consultancy (McKinsey, BCG, Bain) or a government statistics office or regulator. Any other source (associations, market research firms, news, trade press) is a problem.
+5. If an earlier check exists (${out}/check (round N).md), first confirm each of its problems is fixed.
+A problem = a wrong number or date, a false statement, a missing IC.docx bullet, a source that does not hold the claim, a wrong logo, an unreadable chart. Wording and layout preferences go under 'Advisory' and do not count.
+Write ${out}/check.md: a coverage checklist (bullet, answered yes/no), a table of every number checked (claim, report, source, match), then a list of problems with the fix, then the advisory list. Last line exactly: RESULT PASS or RESULT FAIL <n problems>. Do not edit any other file.`;
+  const log = join(out, "builder.jsonl");
+  const checker = () => claude(env, { prompt: check, model: SONNET, tools: ["Bash", "Read", "Write", "Glob", "Grep", "WebFetch"], cwd: out, log: join(out, "checker.jsonl") });
+  const report = join(out, "report.md");
+
+  await claude(env, { prompt, model: OPUS, tools, cwd: out, log });
+  if (!(await readFile(report, "utf8").catch(() => "")).trim()) return { status: "failed", note: "the IC writer produced no report" };
+  await checker();
+  // up to two repair rounds (first CVEO run 2026-12-19: one round left 8 small problems)
+  for (const r of [1, 2]) {
+    if (await passed(join(out, "check.md"))) break;
+    await writeFile(join(out, `report (before fix ${r}).md`), await readFile(report));
+    await rename(join(out, "check.md"), join(out, `check (round ${r}).md`));
+    await claude(env, {
+      prompt: `${prompt}\n\nA second checker found problems, listed in ${out}/check (round ${r}).md. Fix every one in report.md, the charts and sources.csv. Add what you changed and why to build.log.md.`,
+      model: OPUS,
+      tools,
+      cwd: out,
+      log,
+    });
+    await checker();
+  }
+  // the Word file always matches the final report
+  const docx = join(out, `${T} IC Report - ${v.DATE}.docx`);
+  try {
+    await run(env.python, ["-I", join(HERE, "md2docx.py"), report, docx], { cwd: out, timeout: 10 * 60_000 });
+  } catch (err) {
+    return { status: "failed", note: `IC report: Word conversion failed: ${err instanceof Error ? err.message.slice(0, 200) : err}` };
+  }
+  if (await passed(join(out, "check.md"))) return { status: "ready", note: "IC report checked twice", file: docx };
+  return { status: "needs_review", note: `IC report: the second AI still found ${await problems(join(out, "check.md"))} problem(s) after the repair rounds`, file: docx };
+}
+
+/**
+ * One request end to end: inputs from the console, the model, the IC report (reusing the model), both saved to OneDrive
+ * by `save`. Output files stay in `DESK_WORK_DIR/<date>-<ticker>-<id>/` for a look when one needs review.
+ */
+export async function buildRequest(
+  db: Db,
+  env: Env,
+  req: BuildRequest,
+  save: (o: { symbol: string; date: string; model: Uint8Array | null; report: Uint8Array | null }) => Promise<{ modelUrl: string | null; reportUrl: string | null }>,
+): Promise<BuildOutcome> {
+  const symbol = req.symbol;
+  const date = new Date().toISOString().slice(0, 10);
+  const files = await readdir(env.docs).catch(() => [] as string[]);
+  const template = files.find((f) => TEMPLATE.test(f));
+  const missing = [...REQUIRED_DOCS.filter((d) => !files.includes(d)), ...(template ? [] : ["Dualis Model Template ... .xlsx"])];
+  if (missing.length) return { status: "failed", note: `The server is missing Thierry's documents: ${missing.join(", ")} (DESK_DOCS_DIR)` };
+  const [profile] = await db.select({ name: gold.companyProfiles.name }).from(gold.companyProfiles).where(eq(gold.companyProfiles.symbol, symbol));
+
+  const base = join(env.work, safeName(`${date}-${symbol}-${req.id.slice(0, 8)}`));
+  const inputs = join(base, "inputs");
+  const modelDir = join(base, "model");
+  const icDir = join(base, "ic");
+  await mkdir(modelDir, { recursive: true });
+  await mkdir(icDir, { recursive: true });
+  await exportInputs(db, symbol, inputs);
+  const cik = await secCik(symbol);
+  const vars = {
+    TICKER: symbol,
+    NAME: profile?.name ?? symbol,
+    DATE: date,
+    CIK10: cik ?? "none",
+    DOCS: env.docs,
+    TEMPLATE: join(env.docs, template!),
+    INPUTS: inputs,
+    PYTHON: env.python,
+    SKILL,
+    SEC_UA: SEC_HEADERS["User-Agent"],
+    MODEL_DIR: modelDir,
+  };
+
+  const model = await buildModel(env, vars, modelDir);
+  const ic = model.status === "failed" ? null : await buildIc(env, vars, icDir);
+  const bytes = async (s: Step | null) => (s?.file ? new Uint8Array(await readFile(s.file).catch(() => Buffer.alloc(0))) : null);
+  const [m, r] = [await bytes(model), await bytes(ic)];
+  const urls = m?.length || r?.length ? await save({ symbol, date, model: m?.length ? m : null, report: r?.length ? r : null }) : { modelUrl: null, reportUrl: null };
+  const steps = [model, ic].filter((s): s is Step => !!s);
+  const status = steps.some((s) => s.status === "failed") ? "failed" : steps.every((s) => s.status === "ready") && ic ? "done" : "needs_review";
+  return { status, note: steps.map((s) => s.note).join("; "), ...urls };
+}

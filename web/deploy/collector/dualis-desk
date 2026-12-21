@@ -1,0 +1,29 @@
+#!/bin/bash
+# One poll of the « Build model & IC report » queue (src/desk/, `pnpm desk`), started every 10 minutes by
+# dualis-desk.timer. Runs main's code in the `dualis-collector` image from ITS OWN clone (/srv/desk/repo: the collector's
+# clone is reset by every collect run), one build at a time (the lock skips a poll while a build runs, 1-3 hours).
+# Builds nothing while builds are off (BUILDS_ENABLED / COMPUTE_FROZEN in src/collectors/freeze.ts).
+# Thierry's private documents: /srv/desk/docs (read only in the container); outputs: /srv/desk/work.
+set -euo pipefail
+root=/srv/desk
+env_file=/srv/console/current/collector.env
+[ -f "$env_file" ] || { echo "desk: $env_file missing (it comes with the next console deploy)"; exit 1; }
+mkdir -p "$root/work" "$root/home"
+exec 9>"$root/desk.lock"
+flock -n 9 || { echo "desk: a build is still going, skipped"; exit 0; }
+
+if [ -d "$root/repo/.git" ]; then
+  git -C "$root/repo" fetch -q --depth 1 origin main && git -C "$root/repo" reset -q --hard origin/main
+else
+  git clone -q --depth 1 https://github.com/dualis-research/dualis-research.git "$root/repo"
+fi
+
+claude=()
+[ -f /srv/collector/claude.env ] && claude=(--env-file /srv/collector/claude.env)
+# The same 1.9 GB cap as a collect run: Postgres and the console share the 4 GB server.
+docker run --rm --name "dualis-desk-$$" --network host --memory 1900m --memory-swap 3g \
+  --env-file "$env_file" "${claude[@]}" \
+  -e DESK_DOCS_DIR=/desk-docs -e DESK_WORK_DIR=/desk-work -e NODE_OPTIONS=--max-old-space-size=1200 \
+  -v "$root/repo:/repo" -v /srv/collector/pnpm:/pnpm -v "$root/home:/home/node" \
+  -v "$root/docs:/desk-docs:ro" -v "$root/work:/desk-work" \
+  dualis-collector sh -c "pnpm install --frozen-lockfile --silent && pnpm desk"
