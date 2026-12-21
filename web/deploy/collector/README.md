@@ -6,7 +6,7 @@ GitHub Actions' schedule or Kevin's Claude account.
 
 | Piece | Where | What it does |
 |---|---|---|
-| `dualis-collector` image | `Dockerfile` here, built on the server in `/srv/collector/build` | Node 24, pnpm, Chrome, ffmpeg |
+| `dualis-collector` image | `Dockerfile` here, built on the server in `/srv/collector/build` | Node 24, pnpm, Chrome, ffmpeg; Python + LibreOffice for desk builds |
 | `dualis-collect <dimensions> [schedule\|manual] [lock]` | `/usr/local/bin` | pulls `main`, installs, runs the dimensions; one run per lock at a time |
 | `collector.env` | `/srv/console/current/collector.env`, written by every console deploy (`deploy.yml`) | the data keys, mail, X secrets; the database on `127.0.0.1` |
 | `claude.env` | `/srv/collector/claude.env`, made by `dualis-claude-login`, server only | the Claude subscription login; wins over the token in `collector.env` |
@@ -18,6 +18,30 @@ GitHub Actions' schedule or Kevin's Claude account.
 Thierry froze every run but the watchlist news email (`web/src/collectors/freeze.ts`): the timers still fire, but the
 `all` run, X posting and any other run exit at once (« compute frozen » in the log); the 02:00 UTC email run and the
 6-hourly urgent check run as before. Lifted only on his word, by setting `COMPUTE_FROZEN` to false in a PR.
+
+## Desk builds: « Build model & IC report » (Antoine 2026-12-21, pending Thierry's OK)
+
+The Analysis page's button queues a row in `app.build_requests`; `dualis-desk` (every 10 min, `dualis-desk.timer`) runs
+`pnpm desk` (`web/src/desk/`): the oldest queued request, the Excel model then the initiating coverage report, both saved
+into the company's OneDrive folder (« Model », « Report »). One build at a time, 1-3 hours each, on the same Claude
+subscription as the collector (`/srv/collector/claude.env`). **It builds nothing until `BUILDS_ENABLED` is true in
+`web/src/collectors/freeze.ts` AND the compute freeze is lifted (or Thierry allows builds: `BUILDS_ALLOWED_WHILE_FROZEN`),
+each a PR on his word.**
+
+Before the first build, on the server (root):
+1. `/srv/desk/docs` = Thierry's private documents, NEVER in git (copy them by `scp` from his OneDrive or Antoine's Mac):
+   `Model Builder.docx`, `IC.docx`, `Dualis Reserach Process - Longs.docx` (names exact) and his model template
+   `Dualis Model Template ... .xlsx` (any file starting with that). Optional: `example/` = a worked model that passed
+   review (`xbrl_extract.py`, `build_model.py`, `verify_model.py`), which the builder copies the approach of.
+2. `mkdir -p /srv/desk/work /srv/desk/home && chown -R deploy:deploy /srv/desk` (same owner as `/srv/collector/home`).
+3. Rebuild the image (Python + LibreOffice + fonts were added): copy `Dockerfile` to `/srv/collector/build`, then
+   `docker build -t dualis-collector /srv/collector/build`.
+4. `cp dualis-desk /usr/local/bin/ && cp dualis-desk.service dualis-desk.timer /etc/systemd/system/ && systemctl daemon-reload && systemctl enable --now dualis-desk.timer`
+   (safe to enable early: while builds are off each poll prints « builds are off » and exits).
+5. OneDrive connected with a research root picked (Settings > OneDrive); not connected = the request fails with that note.
+
+Outputs and logs (every Claude message, `builder.jsonl`, `checker.jsonl`, `check.md`) stay in `/srv/desk/work/<date>-<ticker>-<id>/`
+for a look when a build « needs review ». Logs: `journalctl -u dualis-desk -n 200`.
 
 ## Sign in to a Claude subscription (once per account)
 
