@@ -208,7 +208,7 @@ describe("photo search for a new cover", () => {
     });
     expect(found).toHaveLength(1);
     expect(found[0]).toMatchObject({ title: "A wafer", credit: "Photo: Purdue Engineering, CC BY 4.0", link: "https://commons.wikimedia.org/wiki/File:Wafer.jpg" });
-    expect(found[0].photo_url).toBe("https://upload.wikimedia.org/wikipedia/commons/thumb/b/b8/Wafer.jpg/2048px-Wafer.jpg");
+    expect(found[0].photo_url).toBe("https://upload.wikimedia.org/wikipedia/commons/thumb/b/b8/Wafer.jpg/1920px-Wafer.jpg");
   });
 });
 
