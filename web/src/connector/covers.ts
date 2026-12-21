@@ -318,6 +318,9 @@ export const reportSpec = (r: Report): CoverSpec => ({ title: r.title, shelf: r.
 
 // ---- Photos for a new cover ---------------------------------------------------------------------------------------
 
+/** The width handed to make_cover: Commons serves only its listed thumbnail sizes (…, 1280, 1920, 3840); 2048 answers 400 « Use thumbnail sizes listed » (seen 2026-12-21). */
+export const PHOTO_WIDTH = 1920;
+
 export type FoundPhoto = { photo_url: string; preview_url: string; title: string; credit: string; link: string; width: number; height: number };
 
 /**
@@ -375,7 +378,7 @@ export function parseCommons(body: CommonsAnswer): FoundPhoto[] {
     const licence = plain(m.LicenseShortName?.value) || "Wikimedia Commons";
     const author = plain(m.Artist?.value) || "Wikimedia Commons";
     out.push({
-      photo_url: displayUrl({ url, width: i.width }, 2048),
+      photo_url: displayUrl({ url, width: i.width }, PHOTO_WIDTH),
       preview_url: displayUrl({ url, width: i.width }, 640),
       title: plain(m.ObjectName?.value) || String(p.title ?? "").replace(/^File:/, ""),
       credit: `Photo: ${author}, ${licence}`,

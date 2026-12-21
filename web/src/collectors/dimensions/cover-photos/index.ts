@@ -73,7 +73,7 @@ export function displayUrl(c: Pick<PhotoCandidate, "url" | "width">, width = DIS
   return `${m[1]}/thumb/${m[2]}/${m[3]}/${width}px-${m[3]}`;
 }
 
-/** A recorded cover's photo at the site's width: find_cover_photos hands out 2048 px thumbnails, the site serves 1280. */
+/** A recorded cover's photo at the site's width: find_cover_photos hands out 1920 px thumbnails (2048 before 2026-12-21), the site serves 1280. */
 export function siteSized(url: string, width = DISPLAY_WIDTH): string {
   return url.replace(/^(https:\/\/upload\.wikimedia\.org\/wikipedia\/commons\/thumb\/[0-9a-f]\/[0-9a-f]{2}\/[^/]+\/)(\d+)(px-[^/]+)$/, (all, head: string, w: string, tail: string) =>
     Number(w) > width ? `${head}${width}${tail}` : all,
