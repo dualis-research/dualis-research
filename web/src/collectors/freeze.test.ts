@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { allowedWhileFrozen, COMPUTE_FROZEN } from "./freeze";
+import { allowedWhileFrozen, COMPUTE_FROZEN, WEBSITE_SYNC } from "./freeze";
 import { dimensionsFor } from "./registry";
 
 const run = (arg: string, frozen?: boolean) => allowedWhileFrozen(dimensionsFor(arg), frozen).map((d) => d.name);
 
-describe("compute freeze (Thierry 2026-12-19)", () => {
+describe("compute freeze (Thierry 2026-12-19; the website sync let through, Thierry 2026-12-21)", () => {
   it("is on until Thierry says otherwise", () => {
     expect(COMPUTE_FROZEN).toBe(true);
   });
@@ -18,8 +18,22 @@ describe("compute freeze (Thierry 2026-12-19)", () => {
     expect(run("news,analysis,daily-email").sort()).toEqual(["daily-email", "news"]);
   });
 
+  it("lets the website's own content sync through (Thierry 2026-12-21), and nothing else of Growth / content", () => {
+    const site = ["content-posts", "cover-photos", "research-summary"];
+    expect([...WEBSITE_SYNC]).toEqual(site);
+    // The 02:00 UTC run (`all`), `growth`, and the three named by hand.
+    expect(run("all")).toEqual(site);
+    expect(run("growth")).toEqual(site);
+    expect(run("content-posts,cover-photos,research-summary")).toEqual(site);
+    expect(run("content-posts")).toEqual(["content-posts"]);
+    // Beside the news email: both, each with what it needs.
+    expect(run("all,daily-email").sort()).toEqual([...site, "daily-email", "filings", "news", "translate"].sort());
+    // The rest of Growth / content named beside them stays frozen.
+    expect(run("content-accounts,content-posts,content-voices,content-ideas,content-picks,content-drafts,content-visuals,growth-outreach,substack-network")).toEqual(["content-posts"]);
+  });
+
   it("runs nothing for every other run", () => {
-    for (const arg of ["all", "core", "growth", "x-publish", "analysis", "news", "content-drafts,content-visuals", "sandbox-posts,sandbox-visuals,sandbox-image-fix,sandbox-review"]) {
+    for (const arg of ["core", "x-publish", "analysis", "news", "news,filings,translate", "content-accounts", "content-voices,content-ideas,content-picks", "content-drafts,content-visuals", "growth-outreach,substack-network", "sandbox-posts,sandbox-visuals,sandbox-image-fix,sandbox-review"]) {
       expect(run(arg)).toEqual([]);
     }
   });

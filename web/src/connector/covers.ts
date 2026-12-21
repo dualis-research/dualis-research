@@ -1,7 +1,9 @@
 import path from "node:path";
 import { Resvg } from "@resvg/resvg-js";
 import { sql } from "drizzle-orm";
+import { SHELVES } from "@/collectors/dimensions/content-posts/category";
 import { displayUrl } from "@/collectors/dimensions/cover-photos";
+import { readFile } from "./github";
 import type { Db } from "@/db/types";
 
 /**
@@ -32,8 +34,7 @@ export const COVER_FORMATS = {
 } as const satisfies Record<string, CoverSize>;
 export type CoverFormat = keyof typeof COVER_FORMATS;
 
-/** The site's shelves (site/src/lib/model.ts CATEGORIES `short`), keyed by gold.content_library.research_category. */
-export const SHELVES: Record<string, string> = { coverage: "Deep Dive", primer: "Industry/Thematic Primer", update: "Update", other: "Other" };
+export { SHELVES };
 const BRAND = "Dualis Research";
 const PAGE = "#2B2463";
 const VEIL = "23,19,56";
@@ -255,20 +256,50 @@ export function sizeOf(args: { format?: unknown; width?: unknown; height?: unkno
 
 export type Report = { id: string; title: string; url: string; publishedAt: string | null; shelf: string; photo: CoverPhotoRef | null };
 
-/** Every own Substack article the website shows (same query as site/src/lib/queries.ts getPublications). */
-export async function listReports(db: Db): Promise<Report[]> {
-  const rows = (await db.execute(sql`
+/**
+ * The cover photos the owner set by hand for the site (site/src/lib/covers.json, keyed by report id), read from main
+ * through GitHub (5 min cache) so the connector returns the photo the site shows (the owner 2026-12-21: get_report_cover
+ * gave the Kazakhstan primer the collector's river skyline while the site showed his EXPO sphere). Fails loud: a wrong
+ * photo handed over in silence is worse than an error.
+ */
+export type HandCovers = Record<string, CoverPhotoRef>;
+export const HAND_COVERS_PATH = "site/src/lib/covers.json";
+let handCache: { at: number; covers: HandCovers } | null = null;
+export function parseHandCovers(json: string): HandCovers {
+  const data = JSON.parse(json) as Record<string, { url?: unknown; credit?: unknown; link?: unknown }>;
+  return Object.fromEntries(
+    Object.entries(data).map(([id, p]) => {
+      if (!commonsUrl(p?.url) || typeof p.credit !== "string" || typeof p.link !== "string") throw new Error(`${HAND_COVERS_PATH}: the cover of ${id} needs a Commons url, a credit and a link`);
+      return [id, { url: p.url, credit: p.credit, link: p.link }];
+    }),
+  );
+}
+export async function handCovers(f: typeof fetch = fetch, now = Date.now()): Promise<HandCovers> {
+  if (handCache && now - handCache.at < 5 * 60_000) return handCache.covers;
+  const covers = parseHandCovers(await readFile(HAND_COVERS_PATH, process.env, f));
+  handCache = { at: now, covers };
+  return covers;
+}
+
+/**
+ * Every own Substack article the website shows, with the photo it shows (same query and same order of choice as
+ * site/src/lib/queries.ts getPublications: the owner's hand-set photo, else the collector's).
+ */
+export async function listReports(db: Db, hand: HandCovers = {}): Promise<Report[]> {
+  const res = (await db.execute(sql`
     select id, url, title, published_at, research_category, cover_photo_url, cover_photo_credit, cover_photo_link
     from gold.content_library
     where publication_kind = 'own' and format = 'substack-article'
-    order by published_at desc nulls last, title`)) as unknown as Record<string, unknown>[];
+    order by published_at desc nulls last, title`)) as unknown as Record<string, unknown>[] | { rows: Record<string, unknown>[] };
+  // postgres.js answers the rows themselves, PGlite (tests) an object holding them.
+  const rows = Array.isArray(res) ? res : res.rows;
   return rows.map((r) => ({
     id: String(r.id),
     title: String(r.title),
     url: String(r.url),
     publishedAt: r.published_at ? new Date(r.published_at as string).toISOString() : null,
     shelf: SHELVES[String(r.research_category)] ?? "Research",
-    photo: r.cover_photo_url ? { url: String(r.cover_photo_url), credit: String(r.cover_photo_credit), link: String(r.cover_photo_link) } : null,
+    photo: hand[String(r.id)] ?? (r.cover_photo_url ? { url: String(r.cover_photo_url), credit: String(r.cover_photo_credit), link: String(r.cover_photo_link) } : null),
   }));
 }
 
@@ -286,6 +317,9 @@ export function pickReport(reports: Report[], query: string): Report {
 export const reportSpec = (r: Report): CoverSpec => ({ title: r.title, shelf: r.shelf, date: coverDate(r.publishedAt), photo: r.photo });
 
 // ---- Photos for a new cover ---------------------------------------------------------------------------------------
+
+/** The width handed to make_cover: Commons serves only its listed thumbnail sizes (…, 1280, 1920, 3840); 2048 answers 400 « Use thumbnail sizes listed » (seen 2026-12-21). */
+export const PHOTO_WIDTH = 1920;
 
 export type FoundPhoto = { photo_url: string; preview_url: string; title: string; credit: string; link: string; width: number; height: number };
 
@@ -344,7 +378,7 @@ export function parseCommons(body: CommonsAnswer): FoundPhoto[] {
     const licence = plain(m.LicenseShortName?.value) || "Wikimedia Commons";
     const author = plain(m.Artist?.value) || "Wikimedia Commons";
     out.push({
-      photo_url: displayUrl({ url, width: i.width }, 2048),
+      photo_url: displayUrl({ url, width: i.width }, PHOTO_WIDTH),
       preview_url: displayUrl({ url, width: i.width }, 640),
       title: plain(m.ObjectName?.value) || String(p.title ?? "").replace(/^File:/, ""),
       credit: `Photo: ${author}, ${licence}`,

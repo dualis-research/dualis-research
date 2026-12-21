@@ -1,6 +1,10 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { callCoverTool, coverLink } from "./cover-tools";
-import { COVER_FORMATS, coverDate, coverParts, coverSvg, creditToBurn, parseCommons, partBox, pickReport, safeBand, sizeOf, type Report } from "./covers";
+import { sql } from "drizzle-orm";
+import * as content from "@/db/schema/content";
+import { fetches } from "@/db/schema/bronze";
+import { testDb } from "@/test/db";
+import { COVER_FORMATS, listReports, parseHandCovers, coverDate, coverParts, coverSvg, creditToBurn, parseCommons, partBox, pickReport, safeBand, sizeOf, type Report } from "./covers";
 import { connectorHelpPage } from "./help-page";
 import { unseal } from "./oauth";
 import { GET as coverRoute } from "../app/covers/[file]/route";
@@ -14,6 +18,8 @@ beforeAll(() => {
 });
 
 const report = (id: string, title: string): Report => ({ id, title, url: "u", publishedAt: "2026-10-09T00:00:00Z", shelf: "Deep Dive", photo: null });
+/** make_cover records the cover: tests that only look at the picture record nowhere. */
+const nowhere = { userId: "user_1", write: async () => undefined as never };
 const noFetch = (() => {
   throw new Error("no network in this test");
 }) as unknown as typeof fetch;
@@ -103,7 +109,7 @@ describe("report covers", () => {
   });
 
   it("makes a new cover: a chat preview and a sealed full-size link the route renders with no sign-in", async () => {
-    const r = await callCoverTool("make_cover", { title: "Miraial: The Wafer Box Cycle Turns", shelf: "Update", date: "2026-11-21" }, { fetch: noFetch });
+    const r = await callCoverTool("make_cover", { title: "Miraial: The Wafer Box Cycle Turns", shelf: "Update", date: "2026-11-21" }, { fetch: noFetch, ...nowhere });
     const [image, text] = r!.content as [{ type: "image"; data: string }, { type: "text"; text: string }];
     expect(image.type).toBe("image");
     expect(pngSize(Buffer.from(image.data, "base64")).width).toBe(640);
@@ -118,11 +124,66 @@ describe("report covers", () => {
   });
 
   it("refuses a photo that is not a Commons file, and a forged or expired link", async () => {
-    await expect(callCoverTool("make_cover", { title: "X", photo_url: "https://example.com/ai.png" }, { fetch: noFetch })).rejects.toThrow(/find_cover_photos/);
+    await expect(callCoverTool("make_cover", { title: "X", photo_url: "https://example.com/ai.png" }, { fetch: noFetch, ...nowhere })).rejects.toThrow(/find_cover_photos/);
     const bad = await coverRoute(new Request("https://c/covers/abc.png"), { params: Promise.resolve({ file: "abc.png" }) });
     expect(bad.status).toBe(404);
     const link = coverLink({ title: "T", shelf: "Other", date: null, photo: null }, { width: 400, height: 300 });
     expect(unseal(new URL(link).pathname.split("/").pop()!.replace(/\.png$/, ""), "access")).toBeNull();
+  });
+});
+
+describe("the website and the connector show one photo (the owner 2026-12-21)", () => {
+  const PHOTO = "https://upload.wikimedia.org/wikipedia/commons/a/ab/Truck.jpg";
+  const jpeg = (async () => new Response(Buffer.from("/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=", "base64"), { headers: { "content-type": "image/jpeg" } })) as unknown as typeof fetch;
+
+  it("make_cover records the call: title, shelf, date, photo, credit, link, who, in bronze and silver", async () => {
+    const { db, close } = await testDb();
+    try {
+      const args = { title: "The Kazakhstan Economy", shelf: "Industry/Thematic Primer", date: "2026-12-05", photo_url: PHOTO, photo_credit: "Photo: Ewkada, CC BY 4.0", photo_link: "https://commons.wikimedia.org/wiki/File:Truck.jpg", format: "substack-safe", burn_credit: true };
+      const deps = { fetch: jpeg, userId: "user_thierry", write: <T,>(fn: (d: typeof db) => Promise<T>) => fn(db) };
+      const r = await callCoverTool("make_cover", args, deps);
+      expect(r!.content.at(-1)).toMatchObject({ type: "text", text: expect.stringMatching(/Recorded/) });
+      await callCoverTool("make_cover", args, deps);
+      const rows = await db.select().from(content.madeCovers);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({ title: "The Kazakhstan Economy", shelf: "Industry/Thematic Primer", date: "2026-12-05", photoUrl: PHOTO, photoCredit: "Photo: Ewkada, CC BY 4.0", photoLink: "https://commons.wikimedia.org/wiki/File:Truck.jpg", userId: "user_thierry" });
+      expect(rows[0].bronzeIds).toHaveLength(2);
+      const bronze = await db.select().from(fetches);
+      expect(bronze.map((b) => [b.dimension, b.source])).toEqual([["made-covers", "claude-desktop"], ["made-covers", "claude-desktop"]]);
+      expect(bronze[0].request).toMatchObject({ title: "The Kazakhstan Economy", picture: { width: 1500, height: 1000, burnCredit: true } });
+      // No signed-in user = nothing made in silence.
+      await expect(callCoverTool("make_cover", args, { fetch: jpeg })).rejects.toThrow(/signed-in user/);
+    } finally {
+      await close();
+    }
+  });
+
+  it("a report's cover takes the photo set by hand for the site (covers.json) over the collector's, in the list and the picture", async () => {
+    const { db, close } = await testDb();
+    try {
+      await db.execute(sql`insert into gold.content_library (id, url, publication_host, publication_name, publication_kind, format, title, topics, tickers, sources, research_category, cover_photo_url, cover_photo_credit, cover_photo_link)
+        values ('2410d5eb-4f53-47a5-8b80-ab2e390b77cc', 'https://dualisresearch.substack.com/p/kz', 'dualisresearch.substack.com', 'Analysis Paralysis', 'own', 'substack-article', 'Kazakhstan: Cheap Market, Big Build-Out', '{}', '{}', '{}', 'primer',
+          'https://upload.wikimedia.org/wikipedia/commons/c/cd/River_skyline.jpg', 'Photo: Jane Doe, CC BY 4.0', 'https://commons.wikimedia.org/wiki/File:River_skyline.jpg')`);
+      const hand = parseHandCovers(JSON.stringify({ "2410d5eb-4f53-47a5-8b80-ab2e390b77cc": { report: "Kazakhstan", url: "https://upload.wikimedia.org/wikipedia/commons/thumb/2/25/Ai_Alem_museum.jpg/1920px-Ai_Alem_museum.jpg", credit: "Photo: Dauren Nabijan, CC0", link: "https://commons.wikimedia.org/wiki/File:Ai_Alem_museum.jpg" } }));
+      expect((await listReports(db))[0].photo!.credit).toBe("Photo: Jane Doe, CC BY 4.0");
+      expect((await listReports(db, hand))[0].photo).toEqual({ url: "https://upload.wikimedia.org/wikipedia/commons/thumb/2/25/Ai_Alem_museum.jpg/1920px-Ai_Alem_museum.jpg", credit: "Photo: Dauren Nabijan, CC0", link: "https://commons.wikimedia.org/wiki/File:Ai_Alem_museum.jpg" });
+      const asked: string[] = [];
+      const photoFetch = (async (u: string) => (asked.push(String(u)), jpeg(u))) as unknown as typeof fetch;
+      const list = await callCoverTool("list_report_covers", {}, { db, hand: async () => hand });
+      expect((list!.content[0] as { text: string }).text).toContain("Photo: Dauren Nabijan, CC0 https://commons.wikimedia.org/wiki/File:Ai_Alem_museum.jpg");
+      const cover = await callCoverTool("get_report_cover", { report: "kazakhstan" }, { db, fetch: photoFetch, hand: async () => hand });
+      expect(asked).toEqual(["https://upload.wikimedia.org/wikipedia/commons/thumb/2/25/Ai_Alem_museum.jpg/1920px-Ai_Alem_museum.jpg"]);
+      expect((cover!.content[1] as { text: string }).text).toContain("Photo: Dauren Nabijan, CC0");
+      expect(() => parseHandCovers('{"x": {"url": "https://example.com/a.png", "credit": "c", "link": "l"}}')).toThrow(/Commons url/);
+    } finally {
+      await close();
+    }
+  });
+
+  it("the site's own list is the file the connector reads", async () => {
+    const { readFileSync } = await import("node:fs");
+    const hand = parseHandCovers(readFileSync(new URL("../../../site/src/lib/covers.json", import.meta.url), "utf8"));
+    expect(hand["2410d5eb-4f53-47a5-8b80-ab2e390b77cc"].credit).toBe("Photo: Dauren Nabijan, CC0");
   });
 });
 
@@ -147,7 +208,7 @@ describe("photo search for a new cover", () => {
     });
     expect(found).toHaveLength(1);
     expect(found[0]).toMatchObject({ title: "A wafer", credit: "Photo: Purdue Engineering, CC BY 4.0", link: "https://commons.wikimedia.org/wiki/File:Wafer.jpg" });
-    expect(found[0].photo_url).toBe("https://upload.wikimedia.org/wikipedia/commons/thumb/b/b8/Wafer.jpg/2048px-Wafer.jpg");
+    expect(found[0].photo_url).toBe("https://upload.wikimedia.org/wikipedia/commons/thumb/b/b8/Wafer.jpg/1920px-Wafer.jpg");
   });
 });
 

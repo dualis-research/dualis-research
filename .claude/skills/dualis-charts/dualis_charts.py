@@ -99,7 +99,8 @@ def color(name: str, theme: str):
 
 
 def _fonts() -> None:
-    for d in [HERE / "fonts", *(p / "web/src/collectors/dimensions/growth-brief/fonts" for p in HERE.parents)]:
+    dirs = ("web/src/collectors/dimensions/growth-brief/fonts", "web/src/collectors/dimensions/content-visuals/fonts")
+    for d in [HERE / "fonts", *(p / s for p in HERE.parents for s in dirs)]:
         if d.is_dir():
             for f in d.glob("*.ttf"):
                 font_manager.fontManager.addfont(str(f))

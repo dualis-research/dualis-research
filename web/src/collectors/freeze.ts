@@ -5,11 +5,20 @@ import type { Dimension } from "./types";
  * re-architecting the console. The only thing I will allow is the scanning and email of watchlist news »).
  *
  * While `COMPUTE_FROZEN` is true, `pnpm collect` (every run: the server's timers, the retries, a GitHub run started by
- * hand) runs ONLY the watchlist news email: a run that names `daily-email` (the 02:00 UTC morning email) or `news-alert`
- * (the urgent watchlist email, the same judge) keeps those and the scan they need (news, filings, translate); every
- * other run (the `all` analysis chain A to F, Growth / content, sandbox, X posting, any one dimension) runs nothing.
+ * hand) runs ONLY:
+ * - the watchlist news email: a run that names `daily-email` (the 02:00 UTC morning email) or `news-alert` (the urgent
+ *   watchlist email, the same judge) keeps those and the scan they need (news, filings, translate);
+ * - the website's own content sync (Thierry 2026-12-21: « I allow the website's own content sync to run while the freeze
+ *   is on: content-posts, cover-photos and research-summary. Nothing else », after his post of that day did not reach
+ *   dualisresearch.com/research): those three, whenever a run names them, so the 02:00 UTC `all` run brings a new
+ *   Substack post onto the site. Their Claude calls are on his OWN articles only (shelf, cover pick, short summary);
+ *   the reference publications are fetched with no LLM call. content-posts needs no other dimension: his publication's
+ *   address is already in the database (content-accounts stays frozen).
+ * Everything else (the analysis chain A to F, the rest of Growth / content: accounts, voices, ideas, picks, drafts,
+ * visuals, outreach, network; sandbox, X posting, model builds, any other dimension) runs nothing.
  *
- * Lift it only on Thierry's own word: set `COMPUTE_FROZEN` to false (a PR, as every change).
+ * Lift or widen it only on Thierry's own word: set `COMPUTE_FROZEN` to false, or add to `WEBSITE_SYNC` (a PR, as every
+ * change).
  */
 export const COMPUTE_FROZEN = true;
 
@@ -30,11 +39,17 @@ export function buildsAllowed(o: { enabled?: boolean; frozen?: boolean; allowedW
 export const EMAIL_RUNS = ["daily-email", "news-alert"] as const;
 export const EMAIL_SCAN = ["news", "filings", "translate"] as const;
 
-/** The dimensions a run may run while frozen: the email ones and their scan when the run names an email, else none. */
+/** The website's own content sync (Thierry 2026-12-21): his Substack posts, their cover photo and their short line. */
+export const WEBSITE_SYNC = ["content-posts", "cover-photos", "research-summary"] as const;
+
+/**
+ * The dimensions a run may run while frozen: the website sync ones it names, plus the email ones and their scan when
+ * the run names an email; nothing else.
+ */
 export function allowedWhileFrozen(dimensions: readonly Dimension[], frozen = COMPUTE_FROZEN): readonly Dimension[] {
   if (!frozen) return dimensions;
   const names = dimensions.map((d) => d.name);
-  if (!names.some((n) => (EMAIL_RUNS as readonly string[]).includes(n))) return [];
-  const allowed: readonly string[] = [...EMAIL_RUNS, ...EMAIL_SCAN];
+  const email = names.some((n) => (EMAIL_RUNS as readonly string[]).includes(n));
+  const allowed: readonly string[] = [...WEBSITE_SYNC, ...(email ? [...EMAIL_RUNS, ...EMAIL_SCAN] : [])];
   return dimensions.filter((d) => allowed.includes(d.name));
 }

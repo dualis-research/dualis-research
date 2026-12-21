@@ -16,6 +16,8 @@ plan allows 10 ms of CPU per request and an Analysis page costs 150-1,000 ms (pa
 - **Database**: `DATABASE_URL` = local (`127.0.0.1:5432`, no TLS); Postgres accepts it from the Docker gateway
   `172.17.0.1` only (`/srv/pg/pg_hba.conf`).
 - **Logs**: `ssh root@46.225.102.182 docker logs --tail 100 dualis-console`.
+- **Who may SSH in** = `rekey.sh` here, run as root on the server (writes every `authorized_keys` in full, keys only, no
+  password over SSH). Rotated 2026-12-21 (Thierry): new deploy key, Antoine's key on root, Kevin's copies dead.
 - **Secrets** (repo): `CONSOLE_DEPLOY_KEY`, `CONSOLE_DEPLOY_HOST` (`deploy@46.225.102.182`),
   `CONSOLE_DEPLOY_KNOWN_HOSTS`; the runtime ones are written into `console.env` by the workflow.
 

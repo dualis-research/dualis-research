@@ -1,5 +1,7 @@
+import { type MadeCoverInput, recordMadeCover } from "@/content/made-covers";
 import { getDb } from "@/db/client";
 import type { Db } from "@/db/types";
+import { withWriteDb } from "@/db/write";
 import {
   commonsUrl,
   COVER_FORMATS,
@@ -8,6 +10,8 @@ import {
   type CoverSize,
   type CoverSpec,
   findPhotos,
+  handCovers,
+  type HandCovers,
   listReports,
   pickReport,
   reportSpec,
@@ -23,7 +27,15 @@ import { CONSOLE_URL, seal } from "./oauth";
  */
 export type Content = { type: "text"; text: string } | { type: "image"; data: string; mimeType: string };
 export type CoverResult = { content: Content[]; isError?: boolean };
-export type CoverToolDeps = { db?: Db; fetch?: typeof fetch; env?: Record<string, string | undefined> };
+/** `userId` + `write`: make_cover records each cover it makes; `hand`: the owner's hand-set photos (default: read from main). */
+export type CoverToolDeps = {
+  db?: Db;
+  fetch?: typeof fetch;
+  env?: Record<string, string | undefined>;
+  userId?: string;
+  write?: <T>(fn: (db: Db) => Promise<T>) => Promise<T>;
+  hand?: () => Promise<HandCovers>;
+};
 
 const LINK_DAYS = 30;
 const PREVIEW_WIDTH = 640;
@@ -44,13 +56,13 @@ const PX = { type: "integer", minimum: 200, maximum: 4000 };
 export const COVER_TOOLS = [
   {
     name: "list_report_covers",
-    description: "List Thierry's published reports that have a cover on the website (title, date, shelf, id). Use it to find the report whose cover he wants.",
+    description: "List Thierry's published reports that have a cover on the website (title, date, shelf, the photo the website shows, id). Use it to find the report whose cover he wants.",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
   },
   {
     name: "get_report_cover",
     description:
-      "The website's cover of one of Thierry's published reports, as a PNG in the size he wants (Substack post image by default; for a Substack post pass format substack-safe and burn_credit true). Shows a preview and gives a download link to the full-size file. Give the report's id or a few words of its title.",
+      "The website's cover of one of Thierry's published reports, with the same photo the website shows, as a PNG in the size he wants (Substack post image by default; for a Substack post pass format substack-safe and burn_credit true). Shows a preview and gives a download link to the full-size file. Give the report's id or a few words of its title.",
     inputSchema: {
       type: "object",
       properties: { report: { type: "string", description: "The report's id, or words of its title." }, format: FORMAT, burn_credit: BURN, width: PX, height: PX },
@@ -67,7 +79,7 @@ export const COVER_TOOLS = [
   {
     name: "make_cover",
     description:
-      "Make a NEW cover in the website's style for an article Thierry is writing: his title, the shelf, the date, and a photo from find_cover_photos. PNG in the size he wants (Substack by default; for a Substack post pass format substack-safe and burn_credit true, so both of Substack's crops keep every word), with a preview and a download link. Put the photo credit it returns under the picture on Substack.",
+      "Make a NEW cover in the website's style for an article Thierry is writing: his title, the shelf, the date, and a photo from find_cover_photos. PNG in the size he wants (Substack by default; for a Substack post pass format substack-safe and burn_credit true, so both of Substack's crops keep every word), with a preview and a download link. Put the photo credit it returns under the picture on Substack. Each cover made is recorded: when the article is published, the website shows it with this same photo, with nothing more to do (the title may still change; make the cover again if he changes the photo).",
     inputSchema: {
       type: "object",
       properties: {
@@ -113,15 +125,16 @@ async function answer(spec: CoverSpec, size: CoverSize, deps: CoverToolDeps): Pr
 
 export async function callCoverTool(name: string, args: Record<string, unknown>, deps: CoverToolDeps = {}): Promise<CoverResult | null> {
   const db = () => deps.db ?? getDb();
+  const reports = async () => listReports(db(), await (deps.hand ?? (() => handCovers(deps.fetch)))());
   switch (name) {
     case "list_report_covers": {
-      const reports = await listReports(db());
-      if (!reports.length) return { content: [{ type: "text", text: "No published report yet." }] };
-      const lines = reports.map((r) => `- ${r.title} (${r.shelf}, ${coverDate(r.publishedAt) ?? "no date"}${r.photo ? "" : ", plain indigo cover"}) id ${r.id}`);
+      const all = await reports();
+      if (!all.length) return { content: [{ type: "text", text: "No published report yet." }] };
+      const lines = all.map((r) => `- ${r.title} (${r.shelf}, ${coverDate(r.publishedAt) ?? "no date"}, ${r.photo ? `${r.photo.credit} ${r.photo.link}` : "plain indigo cover"}) id ${r.id}`);
       return { content: [{ type: "text", text: lines.join("\n") }] };
     }
     case "get_report_cover": {
-      const report = pickReport(await listReports(db()), String(args.report ?? ""));
+      const report = pickReport(await reports(), String(args.report ?? ""));
       return answer({ ...reportSpec(report), burnCredit: args.burn_credit === true }, sizeOf(args), deps);
     }
     case "find_cover_photos": {
@@ -142,7 +155,14 @@ export async function callCoverTool(name: string, args: Record<string, unknown>,
         if (!commonsUrl(args.photo_url)) throw new Error("photo_url must be a photo_url returned by find_cover_photos (a Wikimedia Commons file)");
         photo = { url: args.photo_url, credit: String(args.photo_credit ?? "Photo: Wikimedia Commons"), link: String(args.photo_link ?? args.photo_url) };
       }
-      return answer({ title, shelf, date: coverDate(date), photo, burnCredit: args.burn_credit === true }, sizeOf(args), deps);
+      const size = sizeOf(args);
+      const made = await answer({ title, shelf, date: coverDate(date), photo, burnCredit: args.burn_credit === true }, size, deps);
+      // Recorded once drawn (the photo loaded): cover-photos gives the article this photo when it is published.
+      if (!deps.userId) throw new Error("make_cover: no signed-in user to record the cover under");
+      const cover: MadeCoverInput = { title, shelf, date, photo, picture: { ...size, burnCredit: args.burn_credit === true } };
+      await (deps.write ?? withWriteDb)((w) => recordMadeCover(w, cover, deps.userId!));
+      if (photo) made.content.push({ type: "text", text: "Recorded: once this article is published, the website shows it with this same photo." });
+      return made;
     }
   }
   return null;
