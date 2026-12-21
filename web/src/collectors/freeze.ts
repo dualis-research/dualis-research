@@ -13,6 +13,19 @@ import type { Dimension } from "./types";
  */
 export const COMPUTE_FROZEN = true;
 
+/**
+ * « Build model & IC report » (Analysis page button, `src/desk/`; Antoine 2026-12-21, pending Thierry's OK): the desk
+ * runner builds nothing unless `BUILDS_ENABLED` is true AND compute is not frozen, or Thierry explicitly allowed builds
+ * during the freeze (`BUILDS_ALLOWED_WHILE_FROZEN`). Requests still queue meanwhile; nothing runs them.
+ */
+export const BUILDS_ENABLED = false;
+export const BUILDS_ALLOWED_WHILE_FROZEN = false;
+
+export function buildsAllowed(o: { enabled?: boolean; frozen?: boolean; allowedWhileFrozen?: boolean } = {}): boolean {
+  const { enabled = BUILDS_ENABLED, frozen = COMPUTE_FROZEN, allowedWhileFrozen = BUILDS_ALLOWED_WHILE_FROZEN } = o;
+  return enabled && (!frozen || allowedWhileFrozen);
+}
+
 /** The watchlist news email: what the morning email (and the urgent one) read, nothing else. */
 export const EMAIL_RUNS = ["daily-email", "news-alert"] as const;
 export const EMAIL_SCAN = ["news", "filings", "translate"] as const;
