@@ -6,6 +6,8 @@ import type { Db } from "@/db/types";
 import { judge } from "@/llm/judge";
 import { rebuildGoldContent } from "../content-posts";
 import { COVER_DIMENSION, type CoverPhoto } from "../content-posts/cover";
+import { memo } from "../../markets";
+import { MADE_KEY_PREFIX, MADE_SOURCE, matchMadeCover, type CoverMatch } from "./match";
 
 export { COVER_DIMENSION };
 import type { Dimension, FetchOutcome, PromoteResult, Source, SourceContext } from "../../types";
@@ -16,6 +18,11 @@ import type { Dimension, FetchOutcome, PromoteResult, Source, SourceContext } fr
  * Wikimedia Commons, commercial-use licences only. Per own article, ONCE: Claude names what to photograph, Openverse
  * returns candidates (bronze), Claude picks one (silver.judgments), the pick is a `cover-photo` fact read into
  * gold.content_library. Bump COVER_PICK_KEY (and delete the facts) to pick again.
+ *
+ * First, the cover he made (Thierry 2026-12-21: the website shows the photo of the cover he put on the Substack post):
+ * source `made-cover` asks `match.ts` whether a cover recorded from the connector's make_cover is this article's; when
+ * one is, its photo is the fact and Openverse is not searched (no call). No confident match = the automatic pick above.
+ * A photo set by hand in the site's lib/covers.json wins over both, on the site and in the connector.
  */
 export const OPENVERSE_SOURCE = "openverse";
 export const COVER_PICK_KEY = "cover-photo@v1";
@@ -66,6 +73,13 @@ export function displayUrl(c: Pick<PhotoCandidate, "url" | "width">, width = DIS
   return `${m[1]}/thumb/${m[2]}/${m[3]}/${width}px-${m[3]}`;
 }
 
+/** A recorded cover's photo at the site's width: find_cover_photos hands out 2048 px thumbnails, the site serves 1280. */
+export function siteSized(url: string, width = DISPLAY_WIDTH): string {
+  return url.replace(/^(https:\/\/upload\.wikimedia\.org\/wikipedia\/commons\/thumb\/[0-9a-f]\/[0-9a-f]{2}\/[^/]+\/)(\d+)(px-[^/]+)$/, (all, head: string, w: string, tail: string) =>
+    Number(w) > width ? `${head}${width}${tail}` : all,
+  );
+}
+
 /** "Photo: Jane Doe, CC BY-SA 4.0" (CC0 and public domain need no version). */
 export function creditLine(c: Pick<PhotoCandidate, "creator" | "license" | "licenseVersion">): string {
   const lic = c.license.toLowerCase();
@@ -99,6 +113,32 @@ function toCandidate(r: Record<string, unknown>): PhotoCandidate | null {
   };
 }
 
+/** The cover made for this article, if any: asked once per run, shared by both sources (they run side by side). */
+function madeFor(ctx: SourceContext, postId: string): Promise<CoverMatch | null> {
+  return memo(ctx, `made-cover:${postId}`, async () => {
+    if (!ctx.db) throw new Error("cover-photos: the runner must pass ctx.db");
+    const [post] = await ctx.db.select().from(content.contentPosts).where(eq(content.contentPosts.id, postId));
+    return post ? matchMadeCover(ctx.db, post, ctx.complete) : null;
+  });
+}
+
+/** One own article: the cover Thierry made for it with the connector (silver.made_covers), or none. */
+export const madeCover: Source = {
+  name: MADE_SOURCE,
+  requiredEnv: [],
+  covers: () => true,
+  fetch: async (postId, ctx): Promise<FetchOutcome> => {
+    const m = await madeFor(ctx, postId);
+    if (!m) return { request: { postId }, httpStatus: null, error: `post ${postId} not found` };
+    const c = m.cover;
+    return {
+      request: { postId, offered: m.offered },
+      httpStatus: null,
+      payload: { how: m.how, cover: c ? { id: c.id, title: c.title, shelf: c.shelf, date: c.date, photoUrl: c.photoUrl, photoCredit: c.photoCredit, photoLink: c.photoLink } : null },
+    };
+  },
+};
+
 /** One own article: Claude's search terms, then every Openverse answer, in one bronze row. */
 export const openverse: Source = {
   name: OPENVERSE_SOURCE,
@@ -109,6 +149,9 @@ export const openverse: Source = {
     if (!ctx.complete) throw new Error("cover-photos: no LLM is set (ctx.complete)");
     const [post] = await ctx.db.select().from(content.contentPosts).where(eq(content.contentPosts.id, postId));
     if (!post) return { request: { postId }, httpStatus: null, error: `post ${postId} not found` };
+    // The cover he made for it wins: nothing to search (and no Claude call).
+    const made = await madeFor(ctx, postId);
+    if (made?.cover) return { request: { postId, skipped: MADE_SOURCE, cover: made.cover.id }, httpStatus: null, payload: { queries: [], candidates: [] } };
     const { text } = await ctx.complete({ system: QUERY_SYSTEM, prompt: articleText(post) });
     const queries = parseQueries(text);
     const urls = queries.map(openverseUrl);
@@ -134,6 +177,8 @@ export const openverse: Source = {
   },
 };
 
+const fileTitle = (link: string) => decodeURIComponent(link.split("/").pop() ?? "").replace(/^File:/, "").replace(/^\d+px-/, "").replace(/_/g, " ");
+
 function articleText(p: content.SilverContentPost): string {
   return [`Title: ${p.title}`, p.subtitle ? `Subtitle: ${p.subtitle}` : null, p.tickers.length ? `Tickers: ${p.tickers.join(", ")}` : null, p.excerpt ? `Opening text: ${p.excerpt}` : null]
     .filter(Boolean)
@@ -154,14 +199,25 @@ export async function postsWithoutPhoto(db: Db): Promise<string[]> {
 
 export const coverPhotos: Dimension = {
   name: COVER_DIMENSION,
-  description: "A photo of the company or its industry behind each of Thierry's report covers (Wikimedia Commons via Openverse, picked once by Claude).",
-  sources: [openverse],
+  description: "A photo of the company or its industry behind each of Thierry's report covers: the photo of the cover he made for the article with the connector, else one from Wikimedia Commons via Openverse, picked once by Claude.",
+  sources: [madeCover, openverse],
   subjects: postsWithoutPhoto,
   promote: promoteCoverPhotos,
 };
 
 export async function promoteCoverPhotos(db: Db, rows: BronzeFetch[], ctx: SourceContext): Promise<PromoteResult> {
   let picked = 0;
+  let made = 0;
+  for (const f of rows.filter((r) => !r.error && r.source === MADE_SOURCE)) {
+    const c = (f.payload as { cover: { id: string; photoUrl: string; photoCredit: string | null; photoLink: string | null } | null }).cover;
+    if (!c) continue;
+    const photo: CoverPhoto = { url: siteSized(c.photoUrl), credit: c.photoCredit ?? "Photo: Wikimedia Commons", link: c.photoLink ?? c.photoUrl, title: fileTitle(c.photoLink ?? c.photoUrl) };
+    await db
+      .insert(facts)
+      .values({ dimension: COVER_DIMENSION, subject: f.subject, field: "photo", value: photo, valueKey: `${MADE_KEY_PREFIX}${c.id}`, sources: [MADE_SOURCE], bronzeIds: [f.id] })
+      .onConflictDoUpdate({ target: [facts.dimension, facts.subject, facts.field, facts.valueKey], set: { value: photo, bronzeIds: [f.id], lastSeenAt: new Date() } });
+    made++;
+  }
   for (const f of rows.filter((r) => !r.error && r.source === OPENVERSE_SOURCE)) {
     const { candidates } = f.payload as { candidates: PhotoCandidate[] };
     const [post] = await db.select().from(content.contentPosts).where(eq(content.contentPosts.id, f.subject));
@@ -189,5 +245,5 @@ export async function promoteCoverPhotos(db: Db, rows: BronzeFetch[], ctx: Sourc
     picked++;
   }
   await rebuildGoldContent(db);
-  return { silverRowsBySource: { [OPENVERSE_SOURCE]: picked } };
+  return { silverRowsBySource: { [MADE_SOURCE]: made, [OPENVERSE_SOURCE]: picked } };
 }

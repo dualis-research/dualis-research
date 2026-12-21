@@ -15,6 +15,8 @@ export const CATEGORY_QUESTION_KEY = "research-category@v2";
 export const CATEGORY_SUBJECT_KIND = "content-post";
 export const RESEARCH_CATEGORIES = ["coverage", "primer", "update", "other"] as const;
 export type ResearchCategory = (typeof RESEARCH_CATEGORIES)[number];
+/** The site's shelves (site/src/lib/model.ts CATEGORIES `short`), keyed by gold.content_library.research_category. */
+export const SHELVES: Record<string, string> = { coverage: "Deep Dive", primer: "Industry/Thematic Primer", update: "Update", other: "Other" };
 
 const QUESTION = [
   "Which section of an equity research firm's library does this published article belong to?",

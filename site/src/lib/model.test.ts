@@ -61,7 +61,7 @@ describe("report summaries (lib/summaries.ts)", () => {
   });
 });
 
-describe("cover photos chosen by the owner (lib/covers.ts)", () => {
+describe("cover photos chosen by the owner (lib/covers.json)", () => {
   it("are keyed by a report id and point at a Wikimedia Commons file with its credit", async () => {
     const { COVERS } = await import("./covers");
     for (const [id, photo] of Object.entries(COVERS)) {

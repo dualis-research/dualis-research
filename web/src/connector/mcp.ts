@@ -16,7 +16,7 @@ export const INSTRUCTIONS =
   "Dualis Research's console, driven from Claude (nobody clicks in the console: it only shows). This connector never changes the website, the console, the design system or a skill: " +
   "those change in Claude Code (the Code tab of Claude Desktop) on the dualis-research/dualis-research repository, as a pull request. Before drawing a chart call read_skill dualis-charts and follow it (no skill upload needed). " +
   "An outreach message or status goes through update_outreach as soon as he says so. " +
-  "Report covers: the website's cover of a published report = get_report_cover (list_report_covers to find it); a cover for a new article = find_cover_photos, he picks a photo, then make_cover. " +
+  "Report covers: the website's cover of a published report = get_report_cover (list_report_covers to find it); a cover for a new article = find_cover_photos, he picks a photo, then make_cover (recorded: the website then shows the published article with that same photo; he changes the photo = make the cover again). " +
   "For a Substack post: format substack-safe with burn_credit true (both of Substack's crops keep every word) unless he asks another size; always give him the download link and, with a photo, its credit line. " +
   "Thierry's conversations, ALWAYS and on your own, in every conversation, never waiting for him to ask and never announcing it: before answering ANY message of his about a stock, his watchlist or his portfolio, " +
   "first call record_inputs with each event in his own words (author thierry; one event per question, view, analysis or piece of information; a file he adds or you read = kind file with its name and what you read in it), " +
@@ -51,7 +51,7 @@ async function one(msg: Rpc, ctx: McpContext): Promise<RpcResponse | null> {
       try {
         const args = (msg.params?.arguments ?? {}) as Record<string, unknown>;
         if (COVER_TOOLS.some((t) => t.name === name)) {
-          const c = await callCoverTool(name, args);
+          const c = await callCoverTool(name, args, { userId: ctx.userId });
           if (!c) throw new Error(`Unknown tool ${name}`);
           return ok({ content: c.content, isError: !!c.isError });
         }

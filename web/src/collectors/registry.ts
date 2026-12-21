@@ -66,7 +66,8 @@ import type { Dimension } from "./types";
  * kpi-reversal (D: each Price Driver in continuation, reversal or noise, only on a weak or strong narrative) ->
  * signals (E: is the narrative turning? the Signal is its output) -> stock-story (F: the story of the stock, Thierry
  * 2026-11-26) -> signal-alerts -> emphasis.
- * Cover photos right after content-posts: one photo per own article for the website covers; research-summary after it: the
+ * Cover photos right after content-posts: one photo per own article for the website covers (the photo of the cover he
+ * made for it with the connector's make_cover, else an automatic pick; Thierry 2026-12-21); research-summary after it: the
  * line under each report on the website (Claude's summary of a subtitle over 140 characters, Thierry 2026-11-27).
  * Content ideas after content-voices (the day's Ideas, scored per channel x format); content-picks after it files the day's 2 posts (best X post, best Substack Note); content-drafts after it writes the drafts Thierry asked for and the picks; content-visuals after it draws each drafted Idea's chart, card, video and news capture.
  * Intraday price (5-minute bars, Yahoo) alone in its stage right after price (Yahoo rate limit): it moves gold.quotes to the latest 5-minute price, so EV, valuation, every judge and the live test read the real price, and market reaction the price at the minute a news item lands.
