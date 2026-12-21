@@ -15,9 +15,11 @@ GitHub Actions' schedule or Kevin's Claude account.
 
 ## Compute freeze (since 2026-12-19)
 
-Thierry froze every run but the watchlist news email (`web/src/collectors/freeze.ts`): the timers still fire, but the
-`all` run, X posting and any other run exit at once (« compute frozen » in the log); the 02:00 UTC email run and the
-6-hourly urgent check run as before. Lifted only on his word, by setting `COMPUTE_FROZEN` to false in a PR.
+Thierry froze every run but the watchlist news email (`web/src/collectors/freeze.ts`): the timers still fire, but X
+posting and any other run exit at once (« compute frozen » in the log); the 02:00 UTC email run and the 6-hourly
+urgent check run as before. Since his word of 2026-12-21 the website's content sync runs too: of the 02:00 UTC `all`
+run, `content-posts`, `cover-photos` and `research-summary` go through (his new Substack posts reach the site), the
+rest is skipped; the log names both lists. Lifted or widened only on his word, in a PR.
 
 ## Desk builds: « Build model & IC report » (Antoine 2026-12-21, pending Thierry's OK)
 

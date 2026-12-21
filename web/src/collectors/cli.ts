@@ -15,11 +15,13 @@ async function main() {
   const arg = process.argv[2];
   if (!arg) throw new Error(`usage: pnpm collect <${["all", "core", "growth", "from:<dimension>", ...DIMENSIONS.map((d) => d.name)].join("|")}>`);
   const asked = dimensionsFor(arg);
-  // Compute freeze (Thierry 2026-12-19, freeze.ts): only the watchlist news email runs until he lifts it.
+  // Compute freeze (Thierry 2026-12-19, freeze.ts): only the watchlist news email and the website's content sync
+  // (Thierry 2026-12-21) run until he lifts it.
   const allowed = allowedWhileFrozen(asked);
   if (COMPUTE_FROZEN) {
     const skipped = asked.filter((d) => !allowed.includes(d)).map((d) => d.name);
     if (skipped.length) console.log(`[collector] compute frozen (freeze.ts): skipped ${skipped.join(", ")}`);
+    console.log(`[collector] compute frozen (freeze.ts): runs ${allowed.map((d) => d.name).join(", ") || "nothing"}`);
     if (!allowed.length) return;
   }
   const stages = stagesFor(allowed);

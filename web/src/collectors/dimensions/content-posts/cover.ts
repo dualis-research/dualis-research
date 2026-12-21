@@ -6,7 +6,7 @@ import type { Db } from "@/db/types";
 export const COVER_DIMENSION = "cover-photos";
 
 /** What the website's report cover shows behind the title: a Commons photo, sized for the site, with its credit. */
-export type CoverPhoto = { url: string; credit: string; link: string; title: string; width: number; height: number };
+export type CoverPhoto = { url: string; credit: string; link: string; title: string; width?: number; height?: number };
 
 /** The chosen photo per post id (latest pick wins), read by the gold rebuild. */
 export async function coverPhotosByPost(db: Db): Promise<Map<string, CoverPhoto>> {

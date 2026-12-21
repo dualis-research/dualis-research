@@ -524,3 +524,33 @@ export const goldContentVisuals = gold.table(
   (t) => [index("gold_content_visuals_idea").on(t.ideaId)],
 );
 export type GoldContentVisual = typeof goldContentVisuals.$inferSelect;
+
+/**
+ * One cover Thierry's Claude made with the connector's `make_cover` (Thierry 2026-12-21: the website shows the photo of
+ * the cover he put on the Substack post, with no follow-up PR). Bronze = the tool call; one row per cover (the same
+ * title, shelf, date and photo made twice = one row, `lastMadeAt` moved). `cover-photos` reads it: a new own article
+ * takes the photo of the cover made for it instead of a searched one (`cover-photos/match.ts`).
+ */
+export const madeCovers = silver.table(
+  "made_covers",
+  {
+    /** Hash of title, shelf, date and photo url. */
+    id: text("id").primaryKey(),
+    /** The working title given to make_cover: it may change before he publishes. */
+    title: text("title").notNull(),
+    shelf: text("shelf").notNull(),
+    /** The date printed on the cover, YYYY-MM-DD. */
+    date: text("date").notNull(),
+    /** Null = a plain indigo cover (no photo to reuse). */
+    photoUrl: text("photo_url"),
+    photoCredit: text("photo_credit"),
+    photoLink: text("photo_link"),
+    userId: text("user_id").notNull(),
+    madeAt: timestamp("made_at", { withTimezone: true }).notNull().defaultNow(),
+    lastMadeAt: timestamp("last_made_at", { withTimezone: true }).notNull().defaultNow(),
+    sources: text("sources").array().notNull(),
+    bronzeIds: uuid("bronze_ids").array().notNull(),
+  },
+  (t) => [index("made_covers_last_made_idx").on(t.lastMadeAt)],
+);
+export type MadeCover = typeof madeCovers.$inferSelect;
