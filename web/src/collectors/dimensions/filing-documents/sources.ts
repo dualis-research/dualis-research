@@ -117,6 +117,15 @@ export function secExhibits(indexHtml: string): { type: string; url: string }[] 
   return out;
 }
 
+/** An SEC filing's index page, which lists its exhibits. */
+export const secIndexUrl = (f: { url: string; filingKey: string }) => `${f.url.slice(0, f.url.lastIndexOf("/"))}/${f.filingKey}-index.html`;
+
+/** The press release among a filing's exhibits (99.1, else the first 99). */
+export function pressRelease(indexHtml: string): { type: string; url: string } | null {
+  const exhibits = secExhibits(indexHtml).filter((e) => /^EX-99/i.test(e.type) && /\.(html?|pdf)$/i.test(e.url));
+  return exhibits.find((e) => /^EX-99\.1$/i.test(e.type)) ?? exhibits[0] ?? null;
+}
+
 export const secDocument: Source = {
   name: "sec-document",
   requiredEnv: [],
@@ -126,11 +135,10 @@ export const secDocument: Source = {
     outcome(ctx, subject, async (f) => {
       if (documentKind(f) !== "results-release") return readFile(ctx, f.url!, SEC_HEADERS, {});
       // An 8-K's own text is a cover page; the results are in its exhibit 99 (the press release).
-      const indexUrl = `${f.url!.slice(0, f.url!.lastIndexOf("/"))}/${f.filingKey}-index.html`;
+      const indexUrl = secIndexUrl({ url: f.url!, filingKey: f.filingKey });
       const d = await download(ctx, indexUrl, SEC_HEADERS);
       if (!("res" in d)) return d;
-      const exhibits = secExhibits(new TextDecoder().decode(d.bytes)).filter((e) => /^EX-99/i.test(e.type) && /\.(html?|pdf)$/i.test(e.url));
-      const exhibit = exhibits.find((e) => /^EX-99\.1$/i.test(e.type)) ?? exhibits[0];
+      const exhibit = pressRelease(new TextDecoder().decode(d.bytes));
       return readFile(ctx, exhibit?.url ?? f.url!, SEC_HEADERS, { index: indexUrl, exhibit: exhibit?.type ?? "8-K" });
     }),
 };

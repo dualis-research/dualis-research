@@ -3,8 +3,8 @@ import type { BronzeFetch } from "@/db/schema/bronze";
 import { onedriveFiles, onedriveFolders } from "@/db/schema/onedrive";
 import { filings } from "@/db/schema/silver";
 import type { Db } from "@/db/types";
-import type { DriveItem } from "@/onedrive/graph";
-import { extensionOf, FILINGS_FOLDER, filingFileName, isCoreFiling, isViewerPage, newFolderName, urlShortcut } from "@/onedrive/rules";
+import type { Drive, DriveItem } from "@/onedrive/graph";
+import { extensionOf, FILINGS_FOLDER, filingFileName, isCoreFiling, isViewerPage, matchFolder, newFolderName, urlShortcut } from "@/onedrive/rules";
 import { BROWSER_HEADERS, memo, SEC_HEADERS } from "../../markets";
 import type { Dimension, FetchOutcome, PromoteResult, Source, SourceContext } from "../../types";
 import { analysedSymbols } from "../watchlist";
@@ -26,6 +26,8 @@ const MAX_UPLOADS_PER_RUN = 10;
 
 type FolderResult = { item: DriveItem; created: boolean };
 export type UploadResult = { filingId: string; name: string; created?: boolean; item?: DriveItem; error?: string };
+type FilingRow = { id: string; registry: string; filingKey: string; form: string | null; title: string; filedAt: Date; url: string | null };
+type Downloaded = { bytes: Uint8Array; contentType: string; ext: string };
 export type WritePayload = { symbol: string; folder: FolderResult; filingsFolder: FolderResult; uploads: UploadResult[] };
 
 export async function companyFolder(db: Db, symbol: string): Promise<{ itemId: string } | null> {
@@ -38,7 +40,16 @@ export async function companyFolder(db: Db, symbol: string): Promise<{ itemId: s
   return row ?? null;
 }
 
-async function download(ctx: SourceContext, f: { registry: string; url: string }): Promise<{ bytes: Uint8Array; contentType: string; ext: string }> {
+/** His company folder: the one tied to the ticker, else one in the research root whose name matches it, else null. */
+export async function findCompanyFolder(db: Db, drive: Pick<Drive, "item" | "children">, rootId: string, symbol: string): Promise<DriveItem | null> {
+  const known = await companyFolder(db, symbol);
+  if (known) return drive.item(known.itemId);
+  // Not listed yet (the `onedrive` listing is frozen): look at the drive itself, or a second folder is made beside his.
+  const names = await tickerNames(db);
+  return (await drive.children(rootId)).find((c) => c.folder && matchFolder(c.name, names)?.symbol === symbol) ?? null;
+}
+
+export async function download(ctx: SourceContext, f: { registry: string; url: string }): Promise<Downloaded> {
   if (isViewerPage(f.registry)) return { bytes: new TextEncoder().encode(urlShortcut(f.url)), contentType: "text/plain", ext: "url" };
   const headers = f.registry === "sec" ? SEC_HEADERS : { ...BROWSER_HEADERS, Accept: "*/*" };
   const res = await ctx.fetch(f.url, { headers });
@@ -47,7 +58,26 @@ async function download(ctx: SourceContext, f: { registry: string; url: string }
   return { bytes: new Uint8Array(await res.arrayBuffer()), contentType, ext: extensionOf(contentType, f.url) };
 }
 
-async function writeBack(symbol: string, ctx: SourceContext): Promise<FetchOutcome> {
+/** Filings of a ticker, newest first, that have a link and no file in OneDrive yet. */
+export function unsavedFilings(db: Db, symbol: string, since: Date): Promise<FilingRow[]> {
+  return db
+    .select({ id: filings.id, registry: filings.registry, filingKey: filings.filingKey, form: filings.form, title: filings.title, filedAt: filings.filedAt, url: filings.url })
+    .from(filings)
+    .leftJoin(onedriveFiles, eq(onedriveFiles.filingId, filings.id))
+    .where(and(eq(filings.symbol, symbol), gte(filings.filedAt, since), isNotNull(filings.url), isNull(onedriveFiles.itemId)))
+    .orderBy(desc(filings.filedAt));
+}
+
+export type WriteOptions = {
+  since: Date;
+  accept: (f: FilingRow) => boolean;
+  /** The file to save, or null when the document turns out not to be one we save. */
+  get: (ctx: SourceContext, f: FilingRow & { url: string }) => Promise<Downloaded | null>;
+  /** Files per run, newest first. */
+  max?: number;
+};
+
+export async function writeBack(symbol: string, ctx: SourceContext, o: WriteOptions): Promise<FetchOutcome> {
   const db = ctx.db!;
   const root = await connectedRoot(db);
   if (!root) return { request: { op: "write-back", symbol }, httpStatus: null, error: "OneDrive is not connected" };
@@ -55,27 +85,17 @@ async function writeBack(symbol: string, ctx: SourceContext): Promise<FetchOutco
   const names = await memo(ctx, "onedrive-ticker-names", () => tickerNames(db));
   const ticker = names.find((t) => t.symbol === symbol) ?? { symbol, name: null, aliases: [] };
 
-  const known = await companyFolder(db, symbol);
-  const folder: FolderResult = known ? { item: await drive.item(known.itemId), created: false } : await drive.ensureFolder(root.itemId, newFolderName(ticker));
+  const known = await findCompanyFolder(db, drive, root.itemId, symbol);
+  const folder: FolderResult = known ? { item: known, created: false } : await drive.ensureFolder(root.itemId, newFolderName(ticker));
   const filingsFolder = await drive.ensureFolder(folder.item.id, FILINGS_FOLDER);
 
-  const since = new Date(Date.now() - YEARS * 365.25 * 86_400_000);
-  const candidates = (
-    await db
-      .select({ id: filings.id, registry: filings.registry, form: filings.form, title: filings.title, filedAt: filings.filedAt, url: filings.url })
-      .from(filings)
-      .leftJoin(onedriveFiles, eq(onedriveFiles.filingId, filings.id))
-      .where(and(eq(filings.symbol, symbol), gte(filings.filedAt, since), isNotNull(filings.url), isNull(onedriveFiles.itemId)))
-      .orderBy(desc(filings.filedAt))
-  )
-    .filter(isCoreFiling)
-    .slice(0, MAX_UPLOADS_PER_RUN);
-
+  const candidates = (await unsavedFilings(db, symbol, o.since)).filter(o.accept).slice(0, o.max ?? MAX_UPLOADS_PER_RUN);
   const uploads: UploadResult[] = [];
   for (const f of candidates) {
     let name = filingFileName(f, isViewerPage(f.registry) ? "url" : "pdf");
     try {
-      const file = await download(ctx, { registry: f.registry, url: f.url! });
+      const file = await o.get(ctx, { ...f, url: f.url! });
+      if (!file) continue;
       name = filingFileName(f, file.ext);
       const { item, created } = await drive.uploadNew(filingsFolder.item.id, name, file.bytes, file.contentType);
       uploads.push({ filingId: f.id, name, created, item });
@@ -96,7 +116,7 @@ export const onedriveWrite: Source = {
   name: WRITE_SOURCE,
   requiredEnv: MS_ENV,
   covers: () => true,
-  fetch: writeBack,
+  fetch: (symbol, ctx) => writeBack(symbol, ctx, { since: new Date(Date.now() - YEARS * 365.25 * 86_400_000), accept: isCoreFiling, get: download }),
 };
 
 export const onedriveFilings: Dimension = {
@@ -104,14 +124,14 @@ export const onedriveFilings: Dimension = {
   description: "Saves every new core filing into the company's \"Filings (Dualis)\" folder in Thierry's OneDrive, creating the folders a ticker lacks.",
   sources: [onedriveWrite],
   subjects: async (db) => ((await connectedRoot(db)) ? analysedSymbols(db) : []),
-  promote: promoteWrites,
+  promote: (db, fetches) => promoteWrites(db, fetches),
 };
 
 /** What we wrote -> silver (created folders, saved filings, names already taken) -> gold.onedrive_documents. */
-export async function promoteWrites(db: Db, fetches: BronzeFetch[]): Promise<PromoteResult> {
+export async function promoteWrites(db: Db, fetches: BronzeFetch[], source = WRITE_SOURCE): Promise<PromoteResult> {
   const now = new Date();
   let rows = 0;
-  for (const f of fetches.filter((x) => x.source === WRITE_SOURCE && x.payload)) {
+  for (const f of fetches.filter((x) => x.source === source && x.payload)) {
     const p = f.payload as WritePayload;
     // A folder already in silver keeps its row; a new one is ours ("created") or one named after the ticker we found.
     const inserted = await db
@@ -159,5 +179,5 @@ export async function promoteWrites(db: Db, fetches: BronzeFetch[]): Promise<Pro
     }
   }
   await rebuildGoldDocuments(db);
-  return { silverRowsBySource: { [WRITE_SOURCE]: rows } };
+  return { silverRowsBySource: { [source]: rows } };
 }

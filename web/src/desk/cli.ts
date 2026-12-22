@@ -1,19 +1,22 @@
 import { connectedRoot } from "@/collectors/dimensions/onedrive/shared";
-import { buildsAllowed } from "@/collectors/freeze";
+import { buildsAllowed, modelUpdatesAllowed } from "@/collectors/freeze";
 import { connectNode } from "@/db/node";
 import { accessToken } from "@/onedrive/auth";
 import { Drive } from "@/onedrive/graph";
 import { buildRequest, deskEnv } from "./build";
 import { saveBuild } from "./onedrive";
 import { runOnce } from "./runner";
+import { updateRequest } from "./update";
+import type { BuildKind } from "@/db/schema/builds";
 
 /**
- * pnpm desk: one poll of the « Build model & IC report » queue (server timer `dualis-desk.timer`, every 10 minutes;
+ * pnpm desk: one poll of the « Build model & IC report » and model update queue (server timer `dualis-desk.timer`, every 10 minutes;
  * one build at a time, the timer's lock skips a poll while one runs). Does nothing while builds are off (freeze.ts).
  */
 async function main() {
-  if (!buildsAllowed()) {
-    console.log("[desk] builds are off (BUILDS_ENABLED / COMPUTE_FROZEN in collectors/freeze.ts): nothing run");
+  const kinds: BuildKind[] = [...(buildsAllowed() ? (["build"] as const) : []), ...(modelUpdatesAllowed() ? (["update"] as const) : [])];
+  if (!kinds.length) {
+    console.log("[desk] builds and model updates are off (collectors/freeze.ts): nothing run");
     return;
   }
   const env = deskEnv(process.env);
@@ -21,10 +24,13 @@ async function main() {
   try {
     const status = await runOnce(db, {
       allowed: true,
+      kinds,
       build: async (req) => {
-        console.log(`[desk] building ${req.symbol} (request ${req.id})`);
+        console.log(`[desk] ${req.kind === "update" ? "updating the model of" : "building"} ${req.symbol} (request ${req.id})`);
         // Checked first: hours of building for files that cannot be saved are wasted.
         if (!(await connectedRoot(db))) return { status: "failed", note: "OneDrive is not connected (Settings > OneDrive: sign in and pick the research folder)" };
+        // A fresh sign-in per use: a build outlives an access token.
+        if (req.kind === "update") return updateRequest(db, env, req, async () => new Drive(await accessToken(db, process.env, fetch), fetch));
         return buildRequest(db, env, req, async (o) => saveBuild(db, new Drive(await accessToken(db, process.env, fetch), fetch), o));
       },
     });

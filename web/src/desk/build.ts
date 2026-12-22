@@ -21,12 +21,12 @@ import type { BuildOutcome } from "./requests";
  * python-docx, matplotlib, yfinance), LibreOffice recalculates the workbook (Dockerfile in `deploy/collector`).
  */
 
-const run = promisify(execFile);
-const HERE = fileURLToPath(new URL(".", import.meta.url));
+export const run = promisify(execFile);
+export const HERE = fileURLToPath(new URL(".", import.meta.url));
 const SKILL = fileURLToPath(new URL("../../../.claude/skills/dualis-charts", import.meta.url));
-const OPUS = "opus";
-const SONNET = "sonnet";
-const BUILD_TOOLS = ["Bash", "Read", "Write", "Edit", "Glob", "Grep"];
+export const OPUS = "opus";
+export const SONNET = "sonnet";
+export const BUILD_TOOLS = ["Bash", "Read", "Write", "Edit", "Glob", "Grep"];
 const WEB_TOOLS = ["WebSearch", "WebFetch"];
 
 export const REQUIRED_DOCS = ["Model Builder.docx", "IC.docx", "Dualis Reserach Process - Longs.docx"];
@@ -39,13 +39,13 @@ export function deskEnv(env: NodeJS.ProcessEnv): Env {
   return { docs: need("DESK_DOCS_DIR"), work: need("DESK_WORK_DIR"), python: env.DESK_PYTHON || "python3", token: need("CLAUDE_OAUTH_TOKEN") };
 }
 
-const fill = (s: string, vars: Record<string, string>) => s.replace(/\{([A-Z0-9_]+)\}/g, (m, k: string) => vars[k] ?? m);
+export const fill = (s: string, vars: Record<string, string>) => s.replace(/\{([A-Z0-9_]+)\}/g, (m, k: string) => vars[k] ?? m);
 const lastLine = async (file: string) => (await readFile(file, "utf8").catch(() => "")).trim().split("\n").pop() ?? "";
-const passed = async (file: string) => /^RESULT PASS/.test(await lastLine(file));
-const problems = async (file: string) => (await lastLine(file)).match(/(\d+)\s*\w*\s*$/)?.[1] ?? "some";
+export const passed = async (file: string) => /^RESULT PASS/.test(await lastLine(file));
+export const problems = async (file: string) => (await lastLine(file)).match(/(\d+)\s*\w*\s*$/)?.[1] ?? "some";
 
 /** One headless Claude session in `cwd`, its messages logged to `log`. Throws on an error (a usage limit included). */
-async function claude(env: Env, o: { prompt: string; model: string; tools: string[]; cwd: string; log: string }): Promise<string> {
+export async function claude(env: Env, o: { prompt: string; model: string; tools: string[]; cwd: string; log: string }): Promise<string> {
   const stream = query({
     prompt: o.prompt,
     options: {
@@ -72,7 +72,7 @@ async function claude(env: Env, o: { prompt: string; model: string; tools: strin
 }
 
 /** CIK (10 digits) from SEC's ticker map, or null: not an SEC filer. */
-async function secCik(symbol: string): Promise<string | null> {
+export async function secCik(symbol: string): Promise<string | null> {
   const res = await fetch("https://www.sec.gov/files/company_tickers.json", { headers: SEC_HEADERS });
   if (!res.ok) throw new Error(`SEC ticker map HTTP ${res.status}`);
   const map = (await res.json()) as Record<string, { cik_str: number; ticker: string }>;
@@ -80,7 +80,7 @@ async function secCik(symbol: string): Promise<string | null> {
   return hit ? String(hit.cik_str).padStart(10, "0") : null;
 }
 
-const csv = (rows: unknown[][]) => rows.map((r) => r.map((v) => `"${String(v ?? "").replace(/"/g, '""')}"`).join(",")).join("\n");
+export const csv = (rows: unknown[][]) => rows.map((r) => r.map((v) => `"${String(v ?? "").replace(/"/g, '""')}"`).join(",")).join("\n");
 
 /** What the builders read from the console: its stored documents page by page, every filing's link, daily prices. */
 async function exportInputs(db: Db, symbol: string, dir: string): Promise<void> {

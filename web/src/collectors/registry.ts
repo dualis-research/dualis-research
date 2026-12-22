@@ -13,6 +13,8 @@ import { news } from "./dimensions/news";
 import { newsHistory } from "./dimensions/news/history";
 import { onedrive } from "./dimensions/onedrive";
 import { onedriveFilings } from "./dimensions/onedrive-filings";
+import { earningsSaves } from "./dimensions/earnings-saves";
+import { EARNINGS_SAVES, earningsSavesAllowed, EMAIL_RUNS } from "./freeze";
 import { earnings } from "./dimensions/earnings";
 import { financials } from "./dimensions/financials";
 import { analysis } from "./dimensions/analysis";
@@ -81,9 +83,11 @@ import type { Dimension } from "./types";
  * (every watchlist ticker); it judges each new item once and sends the morning email.
  * News alert (URGENT-NEWS-1124) runs only when named too (news-alert.yml, every 6 hours after news and filings): the same
  * judge and verdicts, an urgent email per critical item, never the morning digest.
+ * Earnings saves (Thierry 2026-12-22) join the runs that scan filings for those two emails, after the email itself
+ * (`withEarningsSaves`), once `EARNINGS_SAVES_ON` or for the one try (freeze.ts): each new results report saved to his OneDrive.
  * Emphasis after them (Kevin 2026-11-23): a second Claude pass bolds the key words of every text Claude wrote for the console.
  */
-export const DIMENSIONS: readonly Dimension[] = [watchlist, portfolio, companyProfile, news, newsHistory, translateDim, onedrive, price, intradayPrice, filingsDimension, filingDocumentsDim, onedriveFilings, earnings, financials, consensusDim, peersDim, fxDim, valuationDim, marketReactionDim, eventTextsDim, kpiDriversDim, analysis, kpiReversalDim, signalsDim, stockStoryDim, signalAlertsDim, emphasisDim, eventSummariesDim, contentAccounts, contentPosts, coverPhotos, researchSummary, contentVoices, contentIdeas, contentPicks, contentDrafts, contentVisuals, sandboxAccounts, sandboxPosts, sandboxVisuals, sandboxImageFix, sandboxReview, growthOutreach, substackNetwork, xPublish, dailyEmailDim, newsAlertDim];
+export const DIMENSIONS: readonly Dimension[] = [watchlist, portfolio, companyProfile, news, newsHistory, translateDim, onedrive, price, intradayPrice, filingsDimension, filingDocumentsDim, onedriveFilings, earnings, financials, consensusDim, peersDim, fxDim, valuationDim, marketReactionDim, eventTextsDim, kpiDriversDim, analysis, kpiReversalDim, signalsDim, stockStoryDim, signalAlertsDim, emphasisDim, eventSummariesDim, contentAccounts, contentPosts, coverPhotos, researchSummary, contentVoices, contentIdeas, contentPicks, contentDrafts, contentVisuals, sandboxAccounts, sandboxPosts, sandboxVisuals, sandboxImageFix, sandboxReview, growthOutreach, substackNetwork, xPublish, dailyEmailDim, newsAlertDim, earningsSaves];
 
 /**
  * Growth and content dimensions (Substack crawl, outreach, posts, voices, drafts); `core` = everything else, the analysis chain.
@@ -99,7 +103,7 @@ export const GROWTH_DIMENSIONS: readonly string[] = ["content-accounts", "conten
  * Dimensions that run only when named: never part of `all`, `core` or `growth`. The Sandbox writers are off the daily run
  * since 2026-11-24 (Kevin: the Claude subscription ran out every few hours; ~95 calls a day, most refused at the limit).
  */
-export const ON_DEMAND_DIMENSIONS: readonly string[] = ["sandbox-posts", "sandbox-visuals", "sandbox-image-fix", "sandbox-review", "x-publish", "daily-email", "news-alert"];
+export const ON_DEMAND_DIMENSIONS: readonly string[] = ["sandbox-posts", "sandbox-visuals", "sandbox-image-fix", "sandbox-review", "x-publish", "daily-email", "news-alert", "earnings-saves"];
 
 export const STAGES: readonly (readonly string[])[] = [
   ["watchlist"],
@@ -197,6 +201,13 @@ export function dimensionsFor(arg: string): readonly Dimension[] {
     return DIMENSIONS.slice(i).filter((d) => d === DIMENSIONS[i] || (!GROWTH_DIMENSIONS.includes(d.name) && !ON_DEMAND_DIMENSIONS.includes(d.name)));
   }
   return [dimensionByName(arg)];
+}
+
+/** The runs that scan filings for the watchlist emails also save the new earnings reports (server timers unchanged). */
+export function withEarningsSaves(dimensions: readonly Dimension[], on = earningsSavesAllowed()): readonly Dimension[] {
+  const names = dimensions.map((d) => d.name);
+  const scans = names.includes("filings") && names.some((n) => (EMAIL_RUNS as readonly string[]).includes(n));
+  return on && scans && !names.includes(EARNINGS_SAVES) ? [...dimensions, earningsSaves] : dimensions;
 }
 
 export function dimensionByName(name: string): Dimension {

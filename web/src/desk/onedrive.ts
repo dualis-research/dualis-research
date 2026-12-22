@@ -1,8 +1,8 @@
-import { companyFolder } from "@/collectors/dimensions/onedrive-filings";
+import { findCompanyFolder } from "@/collectors/dimensions/onedrive-filings";
 import { connectedRoot, tickerNames } from "@/collectors/dimensions/onedrive/shared";
 import type { Db } from "@/db/types";
 import type { Drive, DriveItem } from "@/onedrive/graph";
-import { matchFolder, newFolderName } from "@/onedrive/rules";
+import { newFolderName } from "@/onedrive/rules";
 
 /** The subfolders of Thierry's company-folder template, made in a company folder we create. */
 export const TEMPLATE_SUBFOLDERS = ["Archive", "Diligence", "Filings", "Model", "Report", "Research", "Substack"] as const;
@@ -12,26 +12,23 @@ export const outputNames = (symbol: string, date: string) => ({
   report: `${symbol} IC Report (Dualis) - ${date}.docx`,
 });
 
-const XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+export const XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 const DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 
-type DriveLike = Pick<Drive, "item" | "children" | "ensureFolder" | "uploadNew">;
+export type DriveLike = Pick<Drive, "item" | "children" | "ensureFolder" | "uploadNew">;
 
 /** His company folder: the one tied to the ticker, else one whose name matches it, else a new one with his template. */
 async function companyFolderId(db: Db, drive: DriveLike, rootId: string, symbol: string): Promise<string> {
-  const known = await companyFolder(db, symbol);
-  if (known) return (await drive.item(known.itemId)).id;
-  const names = await tickerNames(db);
-  const match = (await drive.children(rootId)).find((c) => c.folder && matchFolder(c.name, names)?.symbol === symbol);
-  if (match) return match.id;
-  const ticker = names.find((t) => t.symbol === symbol) ?? { symbol, name: null, aliases: [] };
+  const known = await findCompanyFolder(db, drive, rootId, symbol);
+  if (known) return known.id;
+  const ticker = (await tickerNames(db)).find((t) => t.symbol === symbol) ?? { symbol, name: null, aliases: [] };
   const { item } = await drive.ensureFolder(rootId, newFolderName(ticker));
   for (const sub of TEMPLATE_SUBFOLDERS) await drive.ensureFolder(item.id, sub);
   return item.id;
 }
 
 /** A new file, never over an existing one: a taken name gets « (2) », « (3) »... */
-async function uploadFresh(drive: DriveLike, parentId: string, name: string, bytes: Uint8Array, type: string): Promise<DriveItem> {
+export async function uploadFresh(drive: DriveLike, parentId: string, name: string, bytes: Uint8Array, type: string): Promise<DriveItem> {
   for (let i = 1; i <= 9; i++) {
     const n = i === 1 ? name : name.replace(/(\.\w+)$/, ` (${i})$1`);
     const { item, created } = await drive.uploadNew(parentId, n, bytes, type);

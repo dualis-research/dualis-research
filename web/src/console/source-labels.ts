@@ -36,6 +36,7 @@ const PROVIDERS: Record<string, string> = {
   wikipedia: "Wikipedia",
   onedrive: "Analyst research files",
   "onedrive-filings": "Analyst research files",
+  "earnings-write": "Analyst research files",
   substack: "Substack",
   fred: "FRED, Federal Reserve Bank of St. Louis",
   worldbank: "World Bank",

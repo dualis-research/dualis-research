@@ -1,4 +1,4 @@
-import type { BuildRequest } from "@/db/schema/builds";
+import type { BuildKind, BuildRequest } from "@/db/schema/builds";
 import type { Db } from "@/db/types";
 import { isUsageLimit } from "@/llm/usage-limit";
 import { type BuildOutcome, claimNext, finishBuild } from "./requests";
@@ -7,12 +7,13 @@ export type Build = (req: BuildRequest) => Promise<BuildOutcome>;
 
 /**
  * One poll of the desk runner (systemd timer, every 10 minutes): nothing at all while builds are off (`buildsAllowed`
- * in `collectors/freeze.ts`); else the oldest queued request, model then IC report, closed with what came out.
+ * and `modelUpdatesAllowed` in `collectors/freeze.ts`); else the oldest queued request of the `kinds` allowed (a model +
+ * IC report, or a model update after new results), closed with what came out.
  * A Claude usage limit puts the request back in the queue: a later poll starts it again after the reset.
  */
-export async function runOnce(db: Db, o: { allowed: boolean; build: Build }): Promise<"off" | "idle" | BuildOutcome["status"]> {
+export async function runOnce(db: Db, o: { allowed: boolean; kinds?: BuildKind[]; build: Build }): Promise<"off" | "idle" | BuildOutcome["status"]> {
   if (!o.allowed) return "off";
-  const req = await claimNext(db);
+  const req = await claimNext(db, o.kinds);
   if (!req) return "idle";
   let outcome: BuildOutcome;
   try {

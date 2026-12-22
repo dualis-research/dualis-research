@@ -2,8 +2,10 @@ import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { onedrive } from "@/collectors/dimensions/onedrive";
 import { onedriveFilings } from "@/collectors/dimensions/onedrive-filings";
+import { earningsSavesFor, isResultsText, promoteEarningsSaves, queueModelUpdates } from "@/collectors/dimensions/earnings-saves";
 import { runDimension } from "@/collectors/runner";
 import type { SourceContext } from "@/collectors/types";
+import { buildRequests } from "@/db/schema/builds";
 import * as gold from "@/db/schema/gold";
 import { onedriveConnection, onedriveDocuments, onedriveFiles, onedriveFolders } from "@/db/schema/onedrive";
 import { filings, tickers } from "@/db/schema/silver";
@@ -20,6 +22,8 @@ type Node = { id: string; name: string; parentId: string | null; folder: boolean
 /** An in-memory Microsoft identity platform + Graph drive, and the registries' filing downloads. */
 class FakeMicrosoft {
   nodes = new Map<string, Node>();
+  /** Registry pages with a set text, by address. */
+  pages = new Map<string, string>();
   calls: { method: string; path: string; parentId?: string; name?: string }[] = [];
   private seq = 0;
   private pendingPolls = 1;
@@ -123,6 +127,7 @@ class FakeMicrosoft {
       throw new Error(`unexpected graph path ${path}`);
     }
 
+    if (this.pages.has(url.href)) return new Response(this.pages.get(url.href), { headers: { "content-type": "text/html" } });
     if (url.host === "www.sec.gov") return new Response(`<html>${url.pathname}</html>`, { headers: { "content-type": "text/html" } });
     if (url.host === "disclosure2dl.edinet-fsa.go.jp") return new Response(`%PDF ${url.pathname}`, { headers: { "content-type": "application/pdf" } });
     throw new Error(`unexpected url ${url}`);
@@ -353,6 +358,94 @@ describe("onedrive-filings dimension (write-back)", () => {
   });
 });
 
+describe("earnings-saves dimension (Thierry 2026-12-22)", () => {
+  const sec = (n: number, file: string) => `https://www.sec.gov/Archives/edgar/data/1/${n}/${file}`;
+  const add = async (symbol: string, n: number, form: string, title: string, daysAgo: number, release?: string) => {
+    const key = `0001-26-${n}`;
+    await db.insert(filings).values({ symbol, registry: "sec", filingKey: key, form, title, filedAt: new Date(Date.now() - daysAgo * 86_400_000), url: sec(n, "cover.htm"), language: "en", sources: ["sec"], bronzeIds: [] });
+    if (release === undefined) return;
+    ms.pages.set(sec(n, `${key}-index.html`), `<table><tr><td>2</td><td>x</td><td><a href="/Archives/edgar/data/1/${n}/ex991.htm">ex991.htm</a></td><td>EX-99.1</td></tr></table>`);
+    ms.pages.set(sec(n, "ex991.htm"), release);
+  };
+  const saved = async () => (await db.select().from(onedriveFiles).where(eq(onedriveFiles.kind, "filing"))).map((f) => f.name.slice(11)).sort();
+  const RESULTS = "<p>Acme announces third quarter 2026 results</p><p>Revenue rose to $130 million. Net loss was $2 million.</p>";
+  const run = (trial: string | null = null, updates = false) => runDimension(db, earningsSavesFor(trial, updates), { trigger: "test", ctx: ctx() });
+
+  beforeEach(async () => {
+    await db.delete(filings);
+    await connect();
+  });
+
+  it("makes no call to his drive when no report is new", async () => {
+    await add("MNRO", 1, "8-K", "Current report: officer or director change", 1);
+    await add("MNRO", 2, "10-Q", "Quarterly report", 40);
+    expect((await run()).status).toBe("succeeded");
+    expect(ms.calls).toEqual([]);
+  });
+
+  it("saves the press release behind an 8-K and the 10-Q into his own folder, once, even never listed", async () => {
+    await add("MNRO", 1, "8-K", "Current report: results of operations", 2, RESULTS);
+    await add("MNRO", 2, "10-Q", "Quarterly report", 1);
+    await run();
+    expect(ms.childrenOf(research.id).filter((n) => /MNRO/.test(n.name))).toHaveLength(1);
+    const folder = ms.find(monro.id, FILINGS_FOLDER)!;
+    expect(ms.childrenOf(folder.id).map((n) => n.content).sort()).toEqual([RESULTS, "<html>/Archives/edgar/data/1/2/cover.htm</html>"].sort());
+    expect(await saved()).toHaveLength(2);
+    const calls = ms.calls.length;
+    await run();
+    expect(ms.calls.length).toBe(calls);
+  });
+
+  it("of a foreign filer's 6-Ks, saves only the one that prints results", async () => {
+    await add("CNRD", 1, "6-K", "6-K", 1, RESULTS);
+    await add("CNRD", 2, "6-K", "6-K", 1, "<p>Acme to report third quarter 2026 results on November 5</p>");
+    await run();
+    expect(await saved()).toHaveLength(1);
+    expect(isResultsText("Acme wins a contract. Revenue and net income follow.")).toBe(false);
+  });
+
+  it("a failed download is tried again at the next run", async () => {
+    await add("MNRO", 1, "8-K", "Current report: results of operations", 2, RESULTS);
+    const good = ms.fetch;
+    ms.fetch = (async (u: string, i?: RequestInit) => (String(u).endsWith("ex991.htm") ? new Response("", { status: 503 }) : good(u, i))) as typeof fetch;
+    expect((await run()).status).not.toBe("succeeded");
+    ms.fetch = good;
+    await run();
+    expect(await saved()).toHaveLength(1);
+  });
+
+  it("queues one model update per saved report, and only once Thierry allowed it", async () => {
+    await add("MNRO", 1, "8-K", "Current report: results of operations", 2, RESULTS);
+    await run();
+    expect(await db.select().from(buildRequests)).toEqual([]);
+    await promoteEarningsSaves(db, [], true, null);
+    expect(await db.select().from(buildRequests)).toMatchObject([{ symbol: "MNRO", kind: "update", status: "queued" }]);
+    await db.update(buildRequests).set({ status: "done" });
+    expect(await queueModelUpdates(db, null)).toEqual([]);
+    // the 10-Q comes later: one more update
+    await add("MNRO", 2, "10-Q", "Quarterly report", 0);
+    await run();
+    expect(await queueModelUpdates(db, null)).toEqual(["MNRO"]);
+  });
+
+  it("one try: the newest report of that company only, one update ever, nothing for the others", async () => {
+    await add("MNRO", 1, "8-K", "Current report: results of operations", 2, RESULTS);
+    await add("MNRO", 2, "10-Q", "Quarterly report", 1);
+    await add("CNRD", 3, "10-Q", "Quarterly report", 1);
+    await run("MNRO", true);
+    expect(await db.select().from(onedriveFiles).where(eq(onedriveFiles.kind, "filing"))).toMatchObject([{ symbol: "MNRO" }]);
+    expect(await db.select().from(buildRequests)).toMatchObject([{ symbol: "MNRO", kind: "update", status: "queued" }]);
+    for (const status of ["done", "failed", "skipped"] as const) {
+      await db.update(buildRequests).set({ status });
+      await add("MNRO", { done: 4, failed: 5, skipped: 6 }[status], "10-Q", "Quarterly report", 0);
+      const calls = ms.calls.length;
+      await run("MNRO", true);
+      expect(ms.calls.length).toBe(calls);
+      expect(await db.select().from(buildRequests)).toHaveLength(1);
+    }
+  });
+});
+
 describe("rules", () => {
   const names = [
     { symbol: "MNRO", name: "Monro, Inc.", aliases: [] },
@@ -364,6 +457,19 @@ describe("rules", () => {
     expect(matchFolder("Monro", names)).toEqual({ symbol: "MNRO", matchedBy: "name" });
     expect(matchFolder("conrad shipyard notes", names)).toEqual({ symbol: "CNRD", matchedBy: "alias" });
     expect(matchFolder("E learning", names)).toBeNull();
+  });
+  it("ties near misses of the ticker or the name, never two at once", () => {
+    const near = [
+      { symbol: "005930.KS", name: "SAMPLE CO.,Ltd.", aliases: [] },
+      { symbol: "E.TO", name: "Enterprise Group", aliases: [] },
+      { symbol: "MNRO", name: "Monro, Inc.", aliases: [] },
+      { symbol: "000001.KS", name: "Acmetex Ltd", aliases: [] },
+      { symbol: "0001.HK", name: "ABC Lighting Holding Limited", aliases: [] },
+    ];
+    const tie = (f: string) => matchFolder(f, near)?.symbol ?? null;
+    expect(["A005930", "E-CA", "MRNO", "Acmetexco", "ABC International"].map(tie)).toEqual(["005930.KS", "E.TO", "MNRO", "000001.KS", "0001.HK"]);
+    expect(["E-US", "E learning", "MRNO Labs", "ONRM", "ABCX", "ABC", "Acme"].map(tie)).toEqual(Array(7).fill(null));
+    expect(matchFolder("ABC International", [...near, { symbol: "ABCX", name: "ABC Medical Inc", aliases: [] }])).toBeNull();
   });
   it("keeps periodic reports only", () => {
     expect(isCoreFiling({ registry: "sec", form: "10-K/A", title: "" })).toBe(true);
