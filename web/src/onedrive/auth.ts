@@ -90,6 +90,8 @@ export async function startDeviceLogin(db: Db, env: Env, fetchFn: Fetch, now = n
     pendingUserCode: body.user_code,
     pendingVerificationUri: body.verification_uri,
     pendingExpiresAt: expiresAt,
+    // An older failure is no longer true once a new code waits.
+    lastError: null,
   });
   return { userCode: body.user_code, verificationUri: body.verification_uri, expiresAt };
 }
@@ -98,7 +100,7 @@ export type LoginPoll = { state: "idle" } | { state: "pending" } | { state: "con
 
 const clearPending = { pendingDeviceCode: null, pendingUserCode: null, pendingVerificationUri: null, pendingExpiresAt: null };
 
-/** One check of the pending login (the page calls it every few seconds). */
+/** One check of the pending login (the page calls it every few seconds, the server every minute: `keep-alive.ts`). */
 export async function pollDeviceLogin(db: Db, env: Env, fetchFn: Fetch, now = new Date()): Promise<LoginPoll> {
   const { clientId, tenantId, key } = need(env);
   const row = await getConnection(db);
@@ -115,6 +117,10 @@ export async function pollDeviceLogin(db: Db, env: Env, fetchFn: Fetch, now = ne
   });
   if (status !== 200) {
     if (body.error === "authorization_pending" || body.error === "slow_down") return { state: "pending" };
+    // The server's keep-alive and an open Settings page both poll: a code the other one just used is no failure.
+    const latest = await getConnection(db);
+    if (latest?.refreshToken && latest.pendingDeviceCode !== row.pendingDeviceCode && !latest.lastError)
+      return { state: "connected", account: latest.account ?? "unknown account" };
     const error = `Sign-in failed: ${describe(body)}`;
     await save(db, { ...clearPending, lastError: error });
     return { state: "failed", error };

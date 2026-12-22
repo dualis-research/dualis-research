@@ -24,7 +24,7 @@ export function OnedriveCard({ status }: { status: OnedriveStatus }) {
     <Card title="OneDrive research folder" action={badge}>
       <div className="flex flex-col gap-4 p-4 text-base text-kumo-default">
         {status.lastError && <p className="text-kumo-danger">{status.lastError}</p>}
-        {!status.connected && <Connect />}
+        {(!status.connected || status.lastError || status.pending) && <Connect pending={status.pending} again={status.connected} />}
         {status.connected && (!status.hasRoot || picking) && <FolderPicker onDone={() => setPicking(false)} />}
         {status.connected && status.hasRoot && !picking && <Summary status={status} onChange={() => setPicking(true)} />}
       </div>
@@ -32,9 +32,10 @@ export function OnedriveCard({ status }: { status: OnedriveStatus }) {
   );
 }
 
-function Connect() {
+/** `again` = the sign-in stopped working: a new one keeps the folder already picked. */
+function Connect({ pending: started, again }: { pending: OnedriveStatus["pending"]; again: boolean }) {
   const router = useRouter();
-  const [code, setCode] = useState<{ userCode: string; verificationUri: string } | null>(null);
+  const [code, setCode] = useState<{ userCode: string; verificationUri: string } | null>(started);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
 
@@ -42,7 +43,11 @@ function Connect() {
     if (!code) return;
     const t = setInterval(async () => {
       const r = await pollOnedriveLogin();
-      if (r.state === "connected") router.refresh();
+      // "idle" = the server finished the sign-in between two checks of this page.
+      if (r.state === "connected" || r.state === "idle") {
+        setCode(null);
+        router.refresh();
+      }
       if (r.state === "failed") {
         setError(r.error);
         setCode(null);
@@ -67,16 +72,20 @@ function Connect() {
           <li>Sign in as your work account, then click Accept.</li>
         </ol>
         <ClipboardText text={code.userCode} size="base" className="max-w-56" />
-        <p className="text-sm text-kumo-subtle">This page updates by itself once you accept. The code works for 15 minutes.</p>
+        <p className="text-sm text-kumo-subtle">The code works for 15 minutes. Once you accept, you stay connected, even if you close this page.</p>
       </div>
     );
   return (
     <div className="flex max-w-prose flex-col items-start gap-3">
       {error && <p className="text-kumo-danger">{error}</p>}
-      <p>
-        Connect your OneDrive so each thesis reads your research folder, and every new annual, half-year and quarterly report lands in the
-        company&apos;s folder, inside a &quot;Filings (Dualis)&quot; subfolder. Dualis never deletes or replaces your files.
-      </p>
+      {again ? (
+        <p>Sign in again to reconnect. Your research folder stays the same.</p>
+      ) : (
+        <p>
+          Connect your OneDrive so each thesis reads your research folder, and every new annual, half-year and quarterly report lands in the
+          company&apos;s folder, inside a &quot;Filings (Dualis)&quot; subfolder. Dualis never deletes or replaces your files.
+        </p>
+      )}
       <Button
         variant="primary"
         loading={pending}
@@ -85,13 +94,14 @@ function Connect() {
             setError(null);
             try {
               setCode(await startOnedriveLogin());
+              router.refresh();
             } catch (e) {
               setError(e instanceof Error ? e.message : String(e));
             }
           })
         }
       >
-        Connect OneDrive
+        {again ? "Reconnect OneDrive" : "Connect OneDrive"}
       </Button>
     </div>
   );
