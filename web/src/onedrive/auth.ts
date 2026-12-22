@@ -11,6 +11,8 @@ import type { Db } from "@/db/types";
  */
 
 export const ONEDRIVE_SCOPE = "openid profile offline_access Files.ReadWrite";
+/** A refresh asks only for the files scope: with openid + profile the Duality tenant answers AADSTS65001 « not consented » (2026-12-22). */
+export const REFRESH_SCOPE = "Files.ReadWrite offline_access";
 export const CONNECTION_ID = "thierry";
 export const MS_ENV = ["AZURE_CLIENT_ID", "AZURE_TENANT_ID", "ONEDRIVE_TOKEN_KEY"] as const;
 
@@ -151,7 +153,7 @@ export async function accessToken(db: Db, env: Env, fetchFn: Fetch, now = new Da
     grant_type: "refresh_token",
     client_id: clientId,
     refresh_token: await open(key, row.refreshToken),
-    scope: ONEDRIVE_SCOPE,
+    scope: REFRESH_SCOPE,
   });
   if (status !== 200) {
     const error = `OneDrive sign-in expired or was revoked (${describe(body)}). Reconnect from Settings > OneDrive.`;
