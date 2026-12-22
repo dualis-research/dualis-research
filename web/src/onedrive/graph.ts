@@ -93,6 +93,14 @@ export class Drive {
     return text;
   }
 
+  /** The bytes of a file. */
+  async bytes(id: string): Promise<Uint8Array> {
+    const path = `/me/drive/items/${encodeURIComponent(id)}/content`;
+    const res = await this.call("GET", path);
+    if (!res.ok) throw new GraphError(res.status, path, await res.text());
+    return new Uint8Array(await res.arrayBuffer());
+  }
+
   /** A folder named `name` under `parentId`: created, or the existing one (never renamed, never replaced). */
   async ensureFolder(parentId: string, name: string): Promise<{ item: DriveItem; created: boolean }> {
     const path = `/me/drive/items/${encodeURIComponent(parentId)}/children`;
