@@ -1,4 +1,4 @@
-import { ArrowSquareOutIcon, CaretRightIcon, ClockCounterClockwiseIcon, ScalesIcon, TargetIcon } from "@phosphor-icons/react/ssr";
+import { ArrowSquareOutIcon, CaretRightIcon, ClockCounterClockwiseIcon, NotePencilIcon, ScalesIcon, TargetIcon } from "@phosphor-icons/react/ssr";
 import Link from "@/console/link";
 import type { GoldConsensus } from "@/db/schema/consensus";
 import { getTickerAnalysis, getValuation, priceMoveMarkers } from "./analysis-queries";
@@ -163,27 +163,30 @@ export function AnalysisBody({ analysis, variant }: { analysis: Analysis; varian
       {/* Steps A to E, closed: candidates, price drivers, narrative, reversals, signal. */}
       <ProofSections symbol={symbol} panel={variant === "panel"} />
 
-      {variant === "page" && (
-        <Drawers>
-          <Drawer icon={<TargetIcon size={16} aria-hidden />} title="KPIs vs consensus">
-            <Kpis symbol={symbol} rows={consensus} />
-          </Drawer>
-          {objects.signalChanges.length > 0 && (
-            <Drawer icon={<ClockCounterClockwiseIcon size={16} aria-hidden />} title={`Signal history · ${objects.signalChanges.length}`}>
-              <SignalHistory changes={objects.signalChanges} />
+      <Drawers>
+        {variant === "page" && (
+          <>
+            <Drawer icon={<TargetIcon size={16} aria-hidden />} title="KPIs vs consensus">
+              <Kpis symbol={symbol} rows={consensus} />
             </Drawer>
-          )}
-          {valuation.methods.length > 0 && (
-            <Drawer icon={<ScalesIcon size={16} aria-hidden />} title="Valuation">
-              <ValuationField v={valuation} />
-              <MethodsTable symbol={symbol} v={valuation} />
-            </Drawer>
-          )}
-        </Drawers>
-      )}
-
-      {/* Keyed: another ticker's panel never inherits an open editor. */}
-      <ThesisSection key={symbol} symbol={symbol} thesis={thesis && { id: thesis.id, text: thesis.text, day: day(thesis.savedAt) }} />
+            {objects.signalChanges.length > 0 && (
+              <Drawer icon={<ClockCounterClockwiseIcon size={16} aria-hidden />} title={`Signal history · ${objects.signalChanges.length}`}>
+                <SignalHistory changes={objects.signalChanges} />
+              </Drawer>
+            )}
+            {valuation.methods.length > 0 && (
+              <Drawer icon={<ScalesIcon size={16} aria-hidden />} title="Valuation">
+                <ValuationField v={valuation} />
+                <MethodsTable symbol={symbol} v={valuation} />
+              </Drawer>
+            )}
+          </>
+        )}
+        {/* Last, right below Valuation (Thierry 2026-12-22). Keyed: another ticker's panel never inherits an open editor. */}
+        <Drawer key={symbol} id="thesis" icon={<NotePencilIcon size={16} aria-hidden />} title="Thesis">
+          <ThesisSection symbol={symbol} thesis={thesis && { id: thesis.id, text: thesis.text, day: day(thesis.savedAt) }} />
+        </Drawer>
+      </Drawers>
     </div>
   );
 }
