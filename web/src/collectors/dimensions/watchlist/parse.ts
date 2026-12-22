@@ -19,6 +19,7 @@ const SUFFIX_MARKET: Record<string, Market> = {
   // No free registry or profile source routed for these yet: Yahoo answers them (prices, profile, statements).
   TA: "IL",
   TW: "TW",
+  TWO: "TW", // Taipei Exchange (TPEx, the OTC board): Yahoo writes it .TWO
   VN: "VN",
 };
 
