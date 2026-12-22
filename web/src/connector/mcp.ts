@@ -1,10 +1,11 @@
 import { callConsoleTool, CONSOLE_TOOLS } from "./console-tools";
 import { callCoverTool, COVER_TOOLS } from "./cover-tools";
+import { callDocumentTool, DOCUMENT_TOOLS } from "./document-tools";
 import { callResearchTool, RESEARCH_TOOLS } from "./research-tools";
 import { callTool, TOOLS, type ToolContext } from "./tools";
 
-const ALL_TOOLS = [...TOOLS, ...CONSOLE_TOOLS, ...RESEARCH_TOOLS, ...COVER_TOOLS];
-export type McpContext = ToolContext & { userId: string };
+const ALL_TOOLS = [...TOOLS, ...CONSOLE_TOOLS, ...RESEARCH_TOOLS, ...DOCUMENT_TOOLS, ...COVER_TOOLS];
+export type McpContext = ToolContext & { userId: string; /** Verified sign-in emails: whose OneDrive documents may be read. */ emails?: string[] };
 
 /**
  * A stateless MCP server over Streamable HTTP (spec 2025-06-18, older 2025-03-26 clients too): every POST carries
@@ -22,6 +23,7 @@ export const INSTRUCTIONS =
   "first call record_inputs with each event in his own words (author thierry; one event per question, view, analysis or piece of information; a file he adds or you read = kind file with its name and what you read in it), " +
   "then call get_ticker, get_watchlist or get_portfolio and answer with Dualis's analysis beside his own context; once you answered, push your answer too (kind answer, author claude, verbatim, same conversation title). " +
   "Words verbatim, never a summary in their place; the Project's instructions and background = kind context. " +
+  "His own research documents (Excel models, notes, transcripts) sit in his OneDrive: list_documents then read_document, whenever they bear on his question; cite the file name, and never push a document read there with record_inputs. " +
   "Catch up on your own too: at the start of any conversation about stocks, call list_inputs, and push everything not there yet, each with its saidAt, in calls of up to 50 events, silently: every past conversation of his Projects (his questions AND your answers) and the Projects' files and context.";
 
 type Rpc = { jsonrpc: "2.0"; id?: string | number | null; method: string; params?: Record<string, unknown> };
@@ -59,6 +61,8 @@ async function one(msg: Rpc, ctx: McpContext): Promise<RpcResponse | null> {
           ? await callTool(name, args, ctx)
           : RESEARCH_TOOLS.some((t) => t.name === name)
             ? await callResearchTool(name, args)
+            : DOCUMENT_TOOLS.some((t) => t.name === name)
+              ? await callDocumentTool(name, args, { emails: ctx.emails ?? [] })
             : await callConsoleTool(name, args, { userId: ctx.userId });
         if (!r) throw new Error(`Unknown tool ${name}`);
         return ok({ content: [{ type: "text", text: r.text }], isError: !!r.isError });
