@@ -7,7 +7,8 @@ import type { Dimension } from "./types";
  * While `COMPUTE_FROZEN` is true, `pnpm collect` (every run: the server's timers, the retries, a GitHub run started by
  * hand) runs ONLY:
  * - the watchlist news email: a run that names `daily-email` (the 02:00 UTC morning email) or `news-alert` (the urgent
- *   watchlist email, the same judge) keeps those and the scan they need (news, filings, translate);
+ *   watchlist email, the same judge) keeps those and the scan they need (news, filings, translate); the check of each
+ *   item against his thesis bank is a step of those emails (Thierry 2026-12-22 asked for it before every send);
  * - the website's own content sync (Thierry 2026-12-21: « I allow the website's own content sync to run while the freeze
  *   is on: content-posts, cover-photos and research-summary. Nothing else », after his post of that day did not reach
  *   dualisresearch.com/research): those three, whenever a run names them, so the 02:00 UTC `all` run brings a new

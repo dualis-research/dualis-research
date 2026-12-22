@@ -1,4 +1,4 @@
-import type { DigestItem, DriverImpact } from "@/db/schema/daily-email";
+import type { DigestItem, DriverImpact, ThesisDot } from "@/db/schema/daily-email";
 
 /**
  * The email's words and look (Kevin 2026-11-23 on the first test: a thin header and footer in the brand with the logo,
@@ -86,8 +86,24 @@ export const companyRow = (g: { symbol: string; company: string; logo: string | 
 /** « Net income (strong): Strong BUY · Store count (weak): Weak continuation » (the console's words, `tagWord`). */
 export const driversText = (drivers: readonly DriverImpact[]) => drivers.map((d) => `${d.name} (${d.confidence}): ${d.words}`).join(" · ");
 
+/** The dot of each reading of Thierry's thesis (Thierry 2026-12-22), always with its words: a colour alone is not read by everyone. */
+export const THESIS_DOTS: Record<ThesisDot, { words: string; color: string }> = {
+  green: { words: "Thesis intact", color: "#1E8E4E" },
+  yellow: { words: "Thesis: watch", color: "#F2B705" },
+  red: { words: "Thesis at risk", color: "#D92D20" },
+};
+/** A stock with a thesis whose check failed: grey and said so, never a colour that looks like a verdict. */
+const THESIS_UNCHECKED = "Thesis not checked today";
+const thesisHtml = (i: DigestItem) => {
+  if (!i.thesis) return "";
+  const d = i.thesis.dot ? THESIS_DOTS[i.thesis.dot] : null;
+  const words = d ? `<span style="color:${INK};font-weight:600;">${d.words}.</span> ${esc(plain(i.thesis.why ?? ""))}` : THESIS_UNCHECKED;
+  return `<div style="font-size:13px;line-height:1.45;color:${MUTED};margin:4px 0 0;overflow-wrap:anywhere;word-break:break-word;">${d ? `<span style="color:${d.color};font-size:16px;line-height:1;">&#9679;</span> ` : ""}${words}</div>`;
+};
+const thesisText = (i: DigestItem) => (i.thesis ? [i.thesis.dot ? `  [${i.thesis.dot.toUpperCase()}] ${THESIS_DOTS[i.thesis.dot].words}. ${plain(i.thesis.why ?? "")}` : `  ${THESIS_UNCHECKED}`] : []);
+
 /**
- * Under the sentence (NEWS-KEY-POINTS-1124): « Key points », the 3 bullets read from the item's text, on a high or
+ * Under the sentence, first the thesis dot, then (NEWS-KEY-POINTS-1124): « Key points », the 3 bullets read from the item's text, on a high or
  * critical item only (Kevin 2026-11-26; none when no text was read), then the Price Drivers it bears on. Inline, never a `<details>` (Gmail strips it); same phone rules.
  */
 const detailHtml = (i: DigestItem) => {
@@ -100,9 +116,9 @@ const detailHtml = (i: DigestItem) => {
         .map((d) => `<span style="white-space:normal;">${esc(d.name)} (${esc(d.confidence)}): <strong style="color:${d.effect === "reversal" ? INDIGO : MUTED};">${esc(d.words)}</strong></span>`)
         .join(" &middot; ")}</div>`
     : "";
-  return points + drivers;
+  return thesisHtml(i) + points + drivers;
 };
-const detailText = (i: DigestItem) => [...(levelTag(i) ? (i.keyPoints ?? []) : []).map((p) => `  • ${plain(p)}`), ...(i.drivers?.length ? [`  Price Drivers: ${driversText(i.drivers)}`] : [])];
+const detailText = (i: DigestItem) => [...thesisText(i), ...(levelTag(i) ? (i.keyPoints ?? []) : []).map((p) => `  • ${plain(p)}`), ...(i.drivers?.length ? [`  Price Drivers: ${driversText(i.drivers)}`] : [])];
 
 const RED = "#B42318";
 const RED_TINT = "#FDECEA";

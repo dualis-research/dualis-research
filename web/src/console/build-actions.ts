@@ -8,8 +8,8 @@ import { withWriteDb } from "@/db/write";
 import { requestBuild } from "@/desk/requests";
 
 /**
- * « Build model & IC report » on the Analysis page: queues one build for the desk runner (server timer). The ONE action
- * button of the console (Antoine 2026-12-21, pending Thierry's OK). Signed-in users only, watchlist tickers only.
+ * « Build model & IC report » on the Analysis page: queues one build for the desk runner (server timer). One of the
+ * two action buttons of the console, with Edit on the Thesis section (Antoine 2026-12-21, pending Thierry's OK). Signed-in users only, watchlist tickers only.
  */
 export async function requestBuildAction(symbol: string): Promise<void> {
   const { userId } = await auth();
