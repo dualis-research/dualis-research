@@ -11,11 +11,14 @@ export type ShownThesis = { id: string; text: string; day: string } | null;
  * The content of the « Thesis » drawer, right below Valuation (Thierry 2026-12-22: « the thesis in the accordion below
  * valuation », « with button edit to modify text »): his own words on the stock, which the news emails check each item against.
  */
-export function ThesisSection({ symbol, thesis }: { symbol: string; thesis: ShownThesis }) {
+export function ThesisSection({ symbol, thesis: rendered }: { symbol: string; thesis: ShownThesis }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   /** The open editor: its text and the version it started from; null = reading. */
   const [draft, setDraft] = useState<{ text: string; basedOn: string | null } | null>(null);
+  /** The version just saved, shown until the page's own render carries a newer one (it took 10 to 20 s, still reading the old text). */
+  const [saved, setSaved] = useState<{ over: ShownThesis; thesis: ShownThesis } | null>(null);
+  const thesis = saved && saved.over?.id === rendered?.id ? saved.thesis : rendered;
   const [error, setError] = useState<string | null>(null);
 
   const save = (d: { text: string; basedOn: string | null }) =>
@@ -24,6 +27,7 @@ export function ThesisSection({ symbol, thesis }: { symbol: string; thesis: Show
       try {
         const r = await saveThesisAction(symbol, d.text, d.basedOn);
         if (!r.ok) return setError(r.error);
+        setSaved({ over: rendered, thesis: r.thesis });
         router.refresh();
         setDraft(null);
       } catch {

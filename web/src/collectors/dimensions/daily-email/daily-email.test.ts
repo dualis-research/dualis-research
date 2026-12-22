@@ -675,7 +675,7 @@ describe("Price Driver impact (NEWS-KEY-POINTS-1124): the emails read step D, th
 });
 
 describe("thesis check (Thierry 2026-12-22): each item read against his thesis before the email leaves", () => {
-  const save = async (symbol: string, text: string) => expect(await saveThesis(db, { symbol, text, savedBy: "user_1", basedOn: (await latestThesis(db, symbol))?.id ?? null })).toEqual({ ok: true });
+  const save = async (symbol: string, text: string) => expect(await saveThesis(db, { symbol, text, savedBy: "user_1", basedOn: (await latestThesis(db, symbol))?.id ?? null })).toMatchObject({ ok: true });
 
   it("a dot and its sentence on each item of a stock with a thesis; no call and no dot on a stock without one", async () => {
     await save("MNRO", "Long: margins recover as tire prices hold.");
