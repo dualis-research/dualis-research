@@ -73,6 +73,8 @@ export type WriteOptions = {
   accept: (f: FilingRow) => boolean;
   /** The file to save, or null when the document turns out not to be one we save. */
   get: (ctx: SourceContext, f: FilingRow & { url: string }) => Promise<Downloaded | null>;
+  /** Files per run, newest first. */
+  max?: number;
 };
 
 export async function writeBack(symbol: string, ctx: SourceContext, o: WriteOptions): Promise<FetchOutcome> {
@@ -87,7 +89,7 @@ export async function writeBack(symbol: string, ctx: SourceContext, o: WriteOpti
   const folder: FolderResult = known ? { item: known, created: false } : await drive.ensureFolder(root.itemId, newFolderName(ticker));
   const filingsFolder = await drive.ensureFolder(folder.item.id, FILINGS_FOLDER);
 
-  const candidates = (await unsavedFilings(db, symbol, o.since)).filter(o.accept).slice(0, MAX_UPLOADS_PER_RUN);
+  const candidates = (await unsavedFilings(db, symbol, o.since)).filter(o.accept).slice(0, o.max ?? MAX_UPLOADS_PER_RUN);
   const uploads: UploadResult[] = [];
   for (const f of candidates) {
     let name = filingFileName(f, isViewerPage(f.registry) ? "url" : "pdf");

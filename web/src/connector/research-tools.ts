@@ -146,7 +146,7 @@ export async function callResearchTool(name: string, args: Record<string, unknow
       return {
         text: [
           `Morning email of ${digest.day} (${sent}), most important first:`,
-          ...[...bySymbol].flatMap(([symbol, items]) => ["", `${items[0].company} (${symbol})`, ...items.map((i) => `- ${i.kind}${i.at ? ` ${i.at.slice(0, 10)}` : ""}: ${i.summary} Why it matters: ${i.why}${i.url ? ` ${i.url}` : ""}`)]),
+          ...[...bySymbol].flatMap(([symbol, items]) => ["", `${items[0].company} (${symbol})`, ...items.map((i) => `- ${i.kind}${i.at ? ` ${i.at.slice(0, 10)}` : ""}: ${i.summary} Why it matters: ${i.why}${i.thesis ? (i.thesis.dot ? ` Against his thesis: ${i.thesis.dot}, ${i.thesis.why}` : " Against his thesis: not checked.") : ""}${i.url ? ` ${i.url}` : ""}`)]),
         ].join("\n"),
       };
     }

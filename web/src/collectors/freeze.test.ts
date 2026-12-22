@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { allowedWhileFrozen, COMPUTE_FROZEN, EARNINGS_SAVES_ON, MODEL_UPDATES_ON, modelUpdatesAllowed, WEBSITE_SYNC } from "./freeze";
+import { allowedWhileFrozen, COMPUTE_FROZEN, EARNINGS_SAVES_ON, EARNINGS_TRIAL, earningsSavesAllowed, earningsTrial, MODEL_UPDATES_ON, modelUpdatesAllowed, WEBSITE_SYNC } from "./freeze";
 import { dimensionsFor, withEarningsSaves } from "./registry";
 
 const run = (arg: string, frozen?: boolean) => allowedWhileFrozen(dimensionsFor(arg), frozen).map((d) => d.name);
@@ -48,8 +48,16 @@ describe("compute freeze (Thierry 2026-12-19; the website sync let through, Thie
     }
     expect(on("all", true)).not.toContain("earnings-saves");
     expect(run("earnings-saves")).toEqual([]);
-    expect(modelUpdatesAllowed({ saves: false, updates: true })).toBe(false);
+    expect(modelUpdatesAllowed({ saves: false, updates: true, trial: null })).toBe(false);
+    expect(modelUpdatesAllowed({ saves: true, updates: false, trial: "MNRO" })).toBe(false);
     expect(modelUpdatesAllowed({ saves: true, updates: true })).toBe(true);
+  });
+
+  it("the one try is Water Oasis (Thierry 2026-12-22), and ends when a general switch turns on", () => {
+    expect(EARNINGS_TRIAL).toBe("1161.HK");
+    expect([earningsTrial(), earningsSavesAllowed(), modelUpdatesAllowed()]).toEqual(["1161.HK", true, true]);
+    expect(earningsTrial({ saves: true })).toBeNull();
+    expect([earningsSavesAllowed({ trial: null }), modelUpdatesAllowed({ trial: null })]).toEqual([false, false]);
   });
 
   it("lifted, runs what was asked", () => {

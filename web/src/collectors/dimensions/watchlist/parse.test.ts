@@ -24,6 +24,7 @@ describe("marketOf", () => {
     ["SMSH.TA", "IL"],
     ["CDR.WA", "EU"],
     ["2330.TW", "TW"],
+    ["5474.TWO", "TW"],
     ["VNM.VN", "VN"],
   ])("%s -> %s", (symbol, market) => {
     expect(marketOf(symbol)).toBe(market);

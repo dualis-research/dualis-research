@@ -6,6 +6,7 @@ import type { SourceContext } from "../../types";
 import { ASSETS_URL, postMail, RECIPIENT_ROLES, recipientsFor } from "./mail";
 import { withDriverImpacts } from "./drivers";
 import { renderUrgent } from "./render";
+import { withThesisImpacts } from "./thesis-check";
 import { watched } from "./watched";
 
 /**
@@ -51,8 +52,8 @@ export async function sendUrgentAlerts(db: Db, ctx: SourceContext, now = new Dat
     level: v.level as DigestItem["level"],
     keyPoints: v.keyPoints ?? null,
   });
-  // Key points come with the verdict; the Price Drivers it bears on are read from step D's readings.
-  const full = async (v: VerdictRow) => (await withDriverImpacts(db, [item(v)]))[0];
+  // Key points and the thesis dot come with the verdict; the Price Drivers it bears on are read from step D's readings.
+  const full = async (v: VerdictRow) => (await withThesisImpacts(db, await withDriverImpacts(db, [item(v)])))[0];
   const day = astanaDay(now);
 
   if (test) {

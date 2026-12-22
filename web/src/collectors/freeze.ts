@@ -7,7 +7,8 @@ import type { Dimension } from "./types";
  * While `COMPUTE_FROZEN` is true, `pnpm collect` (every run: the server's timers, the retries, a GitHub run started by
  * hand) runs ONLY:
  * - the watchlist news email: a run that names `daily-email` (the 02:00 UTC morning email) or `news-alert` (the urgent
- *   watchlist email, the same judge) keeps those and the scan they need (news, filings, translate);
+ *   watchlist email, the same judge) keeps those and the scan they need (news, filings, translate); the check of each
+ *   item against his thesis bank is a step of those emails (Thierry 2026-12-22 asked for it before every send);
  * - the website's own content sync (Thierry 2026-12-21: « I allow the website's own content sync to run while the freeze
  *   is on: content-posts, cover-photos and research-summary. Nothing else », after his post of that day did not reach
  *   dualisresearch.com/research): those three, whenever a run names them, so the 02:00 UTC `all` run brings a new
@@ -43,11 +44,26 @@ export function buildsAllowed(o: { enabled?: boolean; frozen?: boolean; allowedW
  *   emails (02:00 UTC and every 6 hours). No Claude call.
  * - `MODEL_UPDATES_ON`: a saved report queues a model update for the desk runner (`desk/update.ts`), Claude calls on his
  *   subscription. Needs the saves: the update starts from the saved report.
+ * Before them, one try (Thierry 2026-12-22: « Try once on one company », then « try on water oasis »): with both switches
+ * off, `EARNINGS_TRIAL` = the ONE ticker whose latest results report is saved and whose model is updated, ONCE in all
+ * (one report, one request ever: `earnings-saves`). Null = no try.
  */
 export const EARNINGS_SAVES_ON = false;
 export const MODEL_UPDATES_ON = false;
+export const EARNINGS_TRIAL: string | null = "1161.HK";
 export const EARNINGS_SAVES = "earnings-saves";
-export const modelUpdatesAllowed = (o: { saves?: boolean; updates?: boolean } = {}) => (o.saves ?? EARNINGS_SAVES_ON) && (o.updates ?? MODEL_UPDATES_ON);
+type EarningsSwitches = { saves?: boolean; updates?: boolean; trial?: string | null };
+const earningsSwitches = ({ saves = EARNINGS_SAVES_ON, updates = MODEL_UPDATES_ON, trial = EARNINGS_TRIAL }: EarningsSwitches) => ({ saves, updates, trial });
+/** The one ticker the saves and updates are limited to, or null once a general switch is on (or no try is under way). */
+export function earningsTrial(o: EarningsSwitches = {}): string | null {
+  const { saves, updates, trial } = earningsSwitches(o);
+  return saves || updates ? null : trial;
+}
+export const earningsSavesAllowed = (o: EarningsSwitches = {}) => earningsSwitches(o).saves || earningsTrial(o) !== null;
+export function modelUpdatesAllowed(o: EarningsSwitches = {}): boolean {
+  const { saves, updates } = earningsSwitches(o);
+  return (saves && updates) || earningsTrial(o) !== null;
+}
 
 /** The watchlist news email: what the morning email (and the urgent one) read, nothing else. */
 export const EMAIL_RUNS = ["daily-email", "news-alert"] as const;
@@ -60,7 +76,7 @@ export const WEBSITE_SYNC = ["content-posts", "cover-photos", "research-summary"
  * The dimensions a run may run while frozen: the website sync ones it names, plus the email ones and their scan when
  * the run names an email; nothing else.
  */
-export function allowedWhileFrozen(dimensions: readonly Dimension[], frozen = COMPUTE_FROZEN, saves = EARNINGS_SAVES_ON): readonly Dimension[] {
+export function allowedWhileFrozen(dimensions: readonly Dimension[], frozen = COMPUTE_FROZEN, saves = earningsSavesAllowed()): readonly Dimension[] {
   if (!frozen) return dimensions;
   const names = dimensions.map((d) => d.name);
   const email = names.some((n) => (EMAIL_RUNS as readonly string[]).includes(n));

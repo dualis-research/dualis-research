@@ -1,5 +1,5 @@
 {
-  "id": "5a9a730a-ed5a-44d2-9d17-e49f46e29af5",
+  "id": "1f748128-afb9-4a57-bad4-f8fb44bb8238",
   "prevId": "57f5765c-50a9-4fc4-810e-409d1ad3bf31",
   "version": "7",
   "dialect": "postgresql",
@@ -13416,6 +13416,24 @@
           "primaryKey": false,
           "notNull": false
         },
+        "thesis_dot": {
+          "name": "thesis_dot",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "thesis_why": {
+          "name": "thesis_why",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "thesis_version": {
+          "name": "thesis_version",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "model": {
           "name": "model",
           "type": "text",
@@ -13904,13 +13922,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "kind": {
-          "name": "kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'build'"
-        },
         "requested_by": {
           "name": "requested_by",
           "type": "text",
@@ -13986,16 +13997,77 @@
               "isExpression": false,
               "asc": true,
               "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "status in ('queued', 'building')",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "app.thesis_versions": {
+      "name": "thesis_versions",
+      "schema": "app",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "symbol": {
+          "name": "symbol",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "text": {
+          "name": "text",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "saved_by": {
+          "name": "saved_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "saved_at": {
+          "name": "saved_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "thesis_versions_symbol": {
+          "name": "thesis_versions_symbol",
+          "columns": [
+            {
+              "expression": "symbol",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
             },
             {
-              "expression": "kind",
+              "expression": "saved_at",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
             }
           ],
-          "isUnique": true,
-          "where": "status in ('queued', 'building')",
+          "isUnique": false,
           "concurrently": false,
           "method": "btree",
           "with": {}

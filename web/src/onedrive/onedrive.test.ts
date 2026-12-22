@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { onedrive } from "@/collectors/dimensions/onedrive";
 import { onedriveFilings } from "@/collectors/dimensions/onedrive-filings";
-import { earningsSaves, isResultsText, promoteEarningsSaves, queueModelUpdates } from "@/collectors/dimensions/earnings-saves";
+import { earningsSavesFor, isResultsText, promoteEarningsSaves, queueModelUpdates } from "@/collectors/dimensions/earnings-saves";
 import { runDimension } from "@/collectors/runner";
 import type { SourceContext } from "@/collectors/types";
 import { buildRequests } from "@/db/schema/builds";
@@ -369,7 +369,7 @@ describe("earnings-saves dimension (Thierry 2026-12-22)", () => {
   };
   const saved = async () => (await db.select().from(onedriveFiles).where(eq(onedriveFiles.kind, "filing"))).map((f) => f.name.slice(11)).sort();
   const RESULTS = "<p>Acme announces third quarter 2026 results</p><p>Revenue rose to $130 million. Net loss was $2 million.</p>";
-  const run = () => runDimension(db, earningsSaves, { trigger: "test", ctx: ctx() });
+  const run = (trial: string | null = null, updates = false) => runDimension(db, earningsSavesFor(trial, updates), { trigger: "test", ctx: ctx() });
 
   beforeEach(async () => {
     await db.delete(filings);
@@ -418,14 +418,31 @@ describe("earnings-saves dimension (Thierry 2026-12-22)", () => {
     await add("MNRO", 1, "8-K", "Current report: results of operations", 2, RESULTS);
     await run();
     expect(await db.select().from(buildRequests)).toEqual([]);
-    await promoteEarningsSaves(db, [], true);
+    await promoteEarningsSaves(db, [], true, null);
     expect(await db.select().from(buildRequests)).toMatchObject([{ symbol: "MNRO", kind: "update", status: "queued" }]);
     await db.update(buildRequests).set({ status: "done" });
-    expect(await queueModelUpdates(db)).toEqual([]);
+    expect(await queueModelUpdates(db, null)).toEqual([]);
     // the 10-Q comes later: one more update
     await add("MNRO", 2, "10-Q", "Quarterly report", 0);
     await run();
-    expect(await queueModelUpdates(db)).toEqual(["MNRO"]);
+    expect(await queueModelUpdates(db, null)).toEqual(["MNRO"]);
+  });
+
+  it("one try: the newest report of that company only, one update ever, nothing for the others", async () => {
+    await add("MNRO", 1, "8-K", "Current report: results of operations", 2, RESULTS);
+    await add("MNRO", 2, "10-Q", "Quarterly report", 1);
+    await add("CNRD", 3, "10-Q", "Quarterly report", 1);
+    await run("MNRO", true);
+    expect(await db.select().from(onedriveFiles).where(eq(onedriveFiles.kind, "filing"))).toMatchObject([{ symbol: "MNRO" }]);
+    expect(await db.select().from(buildRequests)).toMatchObject([{ symbol: "MNRO", kind: "update", status: "queued" }]);
+    for (const status of ["done", "failed", "skipped"] as const) {
+      await db.update(buildRequests).set({ status });
+      await add("MNRO", { done: 4, failed: 5, skipped: 6 }[status], "10-Q", "Quarterly report", 0);
+      const calls = ms.calls.length;
+      await run("MNRO", true);
+      expect(ms.calls.length).toBe(calls);
+      expect(await db.select().from(buildRequests)).toHaveLength(1);
+    }
   });
 });
 

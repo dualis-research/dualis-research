@@ -14,7 +14,7 @@ import { newsHistory } from "./dimensions/news/history";
 import { onedrive } from "./dimensions/onedrive";
 import { onedriveFilings } from "./dimensions/onedrive-filings";
 import { earningsSaves } from "./dimensions/earnings-saves";
-import { EARNINGS_SAVES, EARNINGS_SAVES_ON, EMAIL_RUNS } from "./freeze";
+import { EARNINGS_SAVES, earningsSavesAllowed, EMAIL_RUNS } from "./freeze";
 import { earnings } from "./dimensions/earnings";
 import { financials } from "./dimensions/financials";
 import { analysis } from "./dimensions/analysis";
@@ -84,7 +84,7 @@ import type { Dimension } from "./types";
  * News alert (URGENT-NEWS-1124) runs only when named too (news-alert.yml, every 6 hours after news and filings): the same
  * judge and verdicts, an urgent email per critical item, never the morning digest.
  * Earnings saves (Thierry 2026-12-22) join the runs that scan filings for those two emails, after the email itself
- * (`withEarningsSaves`), once `EARNINGS_SAVES_ON` (freeze.ts): each new results report saved to his OneDrive.
+ * (`withEarningsSaves`), once `EARNINGS_SAVES_ON` or for the one try (freeze.ts): each new results report saved to his OneDrive.
  * Emphasis after them (Kevin 2026-11-23): a second Claude pass bolds the key words of every text Claude wrote for the console.
  */
 export const DIMENSIONS: readonly Dimension[] = [watchlist, portfolio, companyProfile, news, newsHistory, translateDim, onedrive, price, intradayPrice, filingsDimension, filingDocumentsDim, onedriveFilings, earnings, financials, consensusDim, peersDim, fxDim, valuationDim, marketReactionDim, eventTextsDim, kpiDriversDim, analysis, kpiReversalDim, signalsDim, stockStoryDim, signalAlertsDim, emphasisDim, eventSummariesDim, contentAccounts, contentPosts, coverPhotos, researchSummary, contentVoices, contentIdeas, contentPicks, contentDrafts, contentVisuals, sandboxAccounts, sandboxPosts, sandboxVisuals, sandboxImageFix, sandboxReview, growthOutreach, substackNetwork, xPublish, dailyEmailDim, newsAlertDim, earningsSaves];
@@ -204,7 +204,7 @@ export function dimensionsFor(arg: string): readonly Dimension[] {
 }
 
 /** The runs that scan filings for the watchlist emails also save the new earnings reports (server timers unchanged). */
-export function withEarningsSaves(dimensions: readonly Dimension[], on = EARNINGS_SAVES_ON): readonly Dimension[] {
+export function withEarningsSaves(dimensions: readonly Dimension[], on = earningsSavesAllowed()): readonly Dimension[] {
   const names = dimensions.map((d) => d.name);
   const scans = names.includes("filings") && names.some((n) => (EMAIL_RUNS as readonly string[]).includes(n));
   return on && scans && !names.includes(EARNINGS_SAVES) ? [...dimensions, earningsSaves] : dimensions;
