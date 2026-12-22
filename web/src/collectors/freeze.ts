@@ -15,6 +15,10 @@ import type { Dimension } from "./types";
  *   Substack post onto the site. Their Claude calls are on his OWN articles only (shelf, cover pick, short summary);
  *   the reference publications are fetched with no LLM call. content-posts needs no other dimension: his publication's
  *   address is already in the database (content-accounts stays frozen).
+ * - the data refresh (Thierry 2026-12-22, relayed by Antoine: « run all this table: Every night (cheap, keeps things
+ *   current) »): watchlist, portfolio, company-profile, price, intraday-price, fx, earnings, consensus, market-reaction,
+ *   whenever a run names them, so the 02:00 UTC `all` run keeps the Tickers page, quotes and price reactions current.
+ *   None of them calls Claude.
  * Everything else (the analysis chain A to F, the rest of Growth / content: accounts, voices, ideas, picks, drafts,
  * visuals, outreach, network; sandbox, X posting, model builds, any other dimension) runs nothing.
  *
@@ -72,14 +76,17 @@ export const EMAIL_SCAN = ["news", "filings", "translate"] as const;
 /** The website's own content sync (Thierry 2026-12-21): his Substack posts, their cover photo and their short line. */
 export const WEBSITE_SYNC = ["content-posts", "cover-photos", "research-summary"] as const;
 
+/** The data refresh (Thierry 2026-12-22, relayed by Antoine): reads lists, prices and reported figures, no Claude call. */
+export const DATA_REFRESH = ["watchlist", "portfolio", "company-profile", "price", "intraday-price", "fx", "earnings", "consensus", "market-reaction"] as const;
+
 /**
- * The dimensions a run may run while frozen: the website sync ones it names, plus the email ones and their scan when
+ * The dimensions a run may run while frozen: the website sync and data refresh ones it names, plus the email ones and their scan when
  * the run names an email; nothing else.
  */
 export function allowedWhileFrozen(dimensions: readonly Dimension[], frozen = COMPUTE_FROZEN, saves = earningsSavesAllowed()): readonly Dimension[] {
   if (!frozen) return dimensions;
   const names = dimensions.map((d) => d.name);
   const email = names.some((n) => (EMAIL_RUNS as readonly string[]).includes(n));
-  const allowed: readonly string[] = [...WEBSITE_SYNC, ...(email ? [...EMAIL_RUNS, ...EMAIL_SCAN, ...(saves ? [EARNINGS_SAVES] : [])] : [])];
+  const allowed: readonly string[] = [...WEBSITE_SYNC, ...DATA_REFRESH, ...(email ? [...EMAIL_RUNS, ...EMAIL_SCAN, ...(saves ? [EARNINGS_SAVES] : [])] : [])];
   return dimensions.filter((d) => allowed.includes(d.name));
 }

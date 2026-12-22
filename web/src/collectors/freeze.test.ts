@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { allowedWhileFrozen, COMPUTE_FROZEN, EARNINGS_SAVES_ON, EARNINGS_TRIAL, earningsSavesAllowed, earningsTrial, MODEL_UPDATES_ON, modelUpdatesAllowed, WEBSITE_SYNC } from "./freeze";
+import { allowedWhileFrozen, COMPUTE_FROZEN, EARNINGS_SAVES_ON, EARNINGS_TRIAL, earningsSavesAllowed, earningsTrial, MODEL_UPDATES_ON, modelUpdatesAllowed, DATA_REFRESH, WEBSITE_SYNC } from "./freeze";
 import { dimensionsFor, withEarningsSaves } from "./registry";
 
 const run = (arg: string, frozen?: boolean) => allowedWhileFrozen(dimensionsFor(arg), frozen).map((d) => d.name);
@@ -22,18 +22,24 @@ describe("compute freeze (Thierry 2026-12-19; the website sync let through, Thie
     const site = ["content-posts", "cover-photos", "research-summary"];
     expect([...WEBSITE_SYNC]).toEqual(site);
     // The 02:00 UTC run (`all`), `growth`, and the three named by hand.
-    expect(run("all")).toEqual(site);
+    expect(run("all").sort()).toEqual([...site, ...DATA_REFRESH].sort());
     expect(run("growth")).toEqual(site);
     expect(run("content-posts,cover-photos,research-summary")).toEqual(site);
     expect(run("content-posts")).toEqual(["content-posts"]);
     // Beside the news email: both, each with what it needs.
-    expect(run("all,daily-email").sort()).toEqual([...site, "daily-email", "filings", "news", "translate"].sort());
+    expect(run("all,daily-email").sort()).toEqual([...site, ...DATA_REFRESH, "daily-email", "filings", "news", "translate"].sort());
     // The rest of Growth / content named beside them stays frozen.
     expect(run("content-accounts,content-posts,content-voices,content-ideas,content-picks,content-drafts,content-visuals,growth-outreach,substack-network")).toEqual(["content-posts"]);
   });
 
+  it("lets the data refresh through (Thierry 2026-12-22), none of it calling Claude", () => {
+    expect(run("core").sort()).toEqual([...DATA_REFRESH].sort());
+    expect(run("watchlist")).toEqual(["watchlist"]);
+    expect(run("watchlist,analysis,kpi-drivers,valuation")).toEqual(["watchlist"]);
+  });
+
   it("runs nothing for every other run", () => {
-    for (const arg of ["core", "x-publish", "analysis", "news", "news,filings,translate", "content-accounts", "content-voices,content-ideas,content-picks", "content-drafts,content-visuals", "growth-outreach,substack-network", "sandbox-posts,sandbox-visuals,sandbox-image-fix,sandbox-review"]) {
+    for (const arg of ["x-publish", "analysis", "news", "news,filings,translate", "content-accounts", "content-voices,content-ideas,content-picks", "content-drafts,content-visuals", "growth-outreach,substack-network", "sandbox-posts,sandbox-visuals,sandbox-image-fix,sandbox-review"]) {
       expect(run(arg)).toEqual([]);
     }
   });
