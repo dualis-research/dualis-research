@@ -87,7 +87,7 @@ const complete: Complete = async ({ system, prompt }) => {
       const material = critical || /results|price war/i.test(l);
       const importance = material ? (critical ? 10 : /price war/i.test(l) ? 9 : 5) : null;
       const n = /results (\d)/.exec(l);
-      return { id, material, summary: material ? `Summary of **${l.split(" | ").at(-1)}**` : null, why: material ? "It moves revenue — a lot." : "Macro.", importance: n ? Number(n[1]) : importance, level: critical ? "critical" : material ? "high" : "low" };
+      return { id, material, summary: material ? `Summary of **${l.split(" | ").at(-1)}**` : null, why: material ? "It moves revenue — a lot." : "Macro.", importance: n ? Number(n[1]) : importance, level: critical ? "critical" : /medium/i.test(l) ? "medium" : material ? "high" : "low" };
     });
   return { text: JSON.stringify({ items }), model: "fake" };
 };
@@ -699,6 +699,19 @@ describe("thesis check (Thierry 2026-12-22): each item read against his thesis b
     expect(sent[0].text.split("Proficient Auto Logistics")[1]).not.toMatch(/thesis/i);
     const [digest] = await db.select().from(goldDailyDigests);
     expect(digest.items.map((i) => [i.symbol, i.thesis?.dot ?? null])).toEqual([["MNRO", "yellow"], ["MNRO", "green"], ["PAL", null]]);
+  });
+
+  it("on a stock with a thesis a medium item gets its text read too, with no key points; one that cannot be read says so to the check", async () => {
+    await save("MNRO", "Long: margins recover.");
+    await addNews("MNRO", "Monro medium results", ["name"], hoursAgo(5));
+    await addNews("MNRO", "Monro medium annual report results", ["name"], hoursAgo(6), "https://news.test/broken");
+    await addNews("PAL", "Proficient medium results", ["name"], hoursAgo(5), "https://news.test/pal");
+    await runDimension(db, dailyEmailDim, { trigger: "test", ctx: ctx() });
+    expect(thesisCalls).toHaveLength(1);
+    expect(thesisCalls[0]).toContain("margins improved by 150 basis points");
+    expect(thesisCalls[0].match(/Text: not read, only the headline is known\./g)).toHaveLength(1);
+    expect(pointCalls).toHaveLength(0);
+    expect(pageFetches).not.toContain("https://news.test/pal");
   });
 
   it("no thesis in the bank: the email is as before, with no call", async () => {
