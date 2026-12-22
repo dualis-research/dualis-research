@@ -20,6 +20,8 @@ import { impactsOf } from "./drivers";
 import { decodeRequestBody, extractArticle, googleArticleId, linksToTry, MAX_TEXT_TRIES, parseDecodedUrl, signatureOf } from "./article";
 import { parsePoints } from "./key-points";
 import { renderEmail, renderUrgent, SUBJECT_MAX } from "./render";
+import { parseThesis } from "./thesis-check";
+import { latestThesis, saveThesis } from "@/theses/bank";
 
 const REPO_ROOT = resolve(__dirname, "../../../../..");
 const RECIPIENTS = JSON.stringify([
@@ -37,6 +39,9 @@ let pointCalls: string[];
 let pointsCount: number;
 let pageFetches: string[];
 let judgeCalls: string[];
+let thesisCalls: string[];
+/** How many thesis answers come back broken before a good one. */
+let thesisBroken: number;
 
 /** An article page the fake web serves: a nav, a short caption, and two real paragraphs. */
 const articlePage = (title: string) => `<html><body><nav><p>Home Markets Companies World Opinion and much more navigation text here</p></nav>
@@ -56,6 +61,16 @@ const complete: Complete = async ({ system, prompt }) => {
     judgeCalls.push(prompt);
     const line = prompt.split("Text:\n")[1].split("\n").find((l) => /results/i.test(l));
     return { text: JSON.stringify({ verdict: line ? line.split(":")[0] : "none", probability: 0.9, cited_sentence: null, reason: "Same results." }), model: "fake" };
+  }
+  // The thesis check: a profit warning breaks the thesis, a price war is to watch, the rest leaves it intact.
+  if (/investment thesis/.test(system ?? "")) {
+    thesisCalls.push(prompt);
+    if (thesisBroken > 0) {
+      thesisBroken -= 1;
+      return { text: '{"items": []}', model: "fake" };
+    }
+    const items = prompt.split("Items:\n")[1].split(/\n(?=i\d+ \|)/).filter((b) => /^\s*i\d+ \|/.test(b)).map((b) => ({ id: b.trim().split(" |")[0], dot: /profit warning/i.test(b) ? "red" : /price war/i.test(b) ? "yellow" : "green", why: "Margins — the point he makes." }));
+    return { text: JSON.stringify({ items }), model: "fake" };
   }
   if (/key points/.test(system ?? "")) {
     pointCalls.push(prompt);
@@ -136,6 +151,8 @@ beforeEach(async () => {
   pointsCount = 3;
   pageFetches = [];
   judgeCalls = [];
+  thesisCalls = [];
+  thesisBroken = 0;
   readerRefused.clear();
   await runDimension(db, watchlist, { trigger: "test", ctx: { env: { REPO_ROOT }, fetch: (() => { throw new Error("no network"); }) as unknown as typeof fetch } });
   for (const p of [
@@ -654,5 +671,79 @@ describe("Price Driver impact (NEWS-KEY-POINTS-1124): the emails read step D, th
     expect(text).toContain("  Price Drivers: Backlog (weak): Weak SELL");
     expect(text).toContain("  • a");
     expect(html).toContain("Weak SELL");
+  });
+});
+
+describe("thesis check (Thierry 2026-12-22): each item read against his thesis before the email leaves", () => {
+  const save = async (symbol: string, text: string) => expect(await saveThesis(db, { symbol, text, savedBy: "user_1", basedOn: (await latestThesis(db, symbol))?.id ?? null })).toEqual({ ok: true });
+
+  it("a dot and its sentence on each item of a stock with a thesis; no call and no dot on a stock without one", async () => {
+    await save("MNRO", "Long: margins recover as tire prices hold.");
+    await addNews("MNRO", "Monro third quarter results beat", ["name"], hoursAgo(5));
+    await addNews("MNRO", "Tire chains start a price war", ["industry"], hoursAgo(6));
+    await addNews("PAL", "Proficient results", ["name"], hoursAgo(5));
+    const report = await runDimension(db, dailyEmailDim, { trigger: "test", ctx: ctx() });
+    expect(report.status).toBe("succeeded");
+
+    expect(thesisCalls).toHaveLength(1);
+    expect(thesisCalls[0]).toContain("margins recover as tire prices hold");
+    // Read last: the check has the article's text and key points in hand.
+    expect(thesisCalls[0]).toContain("Text: ");
+    expect(thesisCalls[0]).toContain("- Margins improved by 150 basis points.");
+
+    expect(sent).toHaveLength(1);
+    expect(sent[0].text).toContain("[YELLOW] Thesis: watch. Margins, the point he makes.");
+    expect(sent[0].text).toContain("[GREEN] Thesis intact. Margins, the point he makes.");
+    expect(sent[0].html).toContain('<span style="color:#F2B705;font-size:16px;line-height:1;">&#9679;</span>');
+    expect(sent[0].html.match(/&#9679;/g)).toHaveLength(2);
+    expect(sent[0].text.split("Proficient Auto Logistics")[1]).not.toMatch(/thesis/i);
+    const [digest] = await db.select().from(goldDailyDigests);
+    expect(digest.items.map((i) => [i.symbol, i.thesis?.dot ?? null])).toEqual([["MNRO", "yellow"], ["MNRO", "green"], ["PAL", null]]);
+  });
+
+  it("no thesis in the bank: the email is as before, with no call", async () => {
+    await addNews("MNRO", "Monro results", ["name"], hoursAgo(5));
+    await runDimension(db, dailyEmailDim, { trigger: "test", ctx: ctx() });
+    expect(thesisCalls).toHaveLength(0);
+    expect(sent[0].html).not.toMatch(/thesis|&#9679;/i);
+  });
+
+  it("the critical email carries the dot; the morning email reuses it, and asks again only once the thesis is edited", async () => {
+    await save("MNRO", "Long: earnings grow.");
+    await addNews("MNRO", "Monro issues a profit warning", ["name"], hoursAgo(1));
+    await runDimension(db, newsAlertDim, { trigger: "test", ctx: ctx() });
+    expect(sent[0].text).toContain("[RED] Thesis at risk.");
+    await runDimension(db, newsAlertDim, { trigger: "test", ctx: ctx() });
+    expect(thesisCalls).toHaveLength(1);
+
+    // Nothing new to judge that morning: the edited thesis alone starts a check, and the email shows its answer.
+    await save("MNRO", "Short: earnings fall.");
+    await runDimension(db, dailyEmailDim, { trigger: "test", ctx: ctx() });
+    expect(thesisCalls).toHaveLength(2);
+    expect(thesisCalls[1]).toContain("Short: earnings fall.");
+    expect(sent.at(-1)!.text).toContain("[RED] Thesis at risk.");
+  });
+
+  it("a broken answer is asked again once; broken twice, the email still leaves and says the check did not run", async () => {
+    await save("MNRO", "Long: earnings grow.");
+    await addNews("MNRO", "Monro results", ["name"], hoursAgo(1));
+    thesisBroken = 1;
+    await runDimension(db, dailyEmailDim, { trigger: "test", ctx: ctx({ DAILY_EMAIL_MODE: "test" }) });
+    expect(thesisCalls).toHaveLength(2);
+    expect(sent[0].text).toContain("[GREEN] Thesis intact.");
+
+    await save("MNRO", "Long: earnings double.");
+    thesisBroken = 2;
+    await runDimension(db, dailyEmailDim, { trigger: "test", ctx: ctx() });
+    expect(thesisCalls).toHaveLength(4);
+    expect(sent).toHaveLength(2);
+    expect(sent[1].text).toContain("Thesis not checked today");
+    expect(sent[1].html).not.toContain("&#9679;");
+  });
+
+  it("refuses an answer with an item missing or an unknown colour", () => {
+    expect(parseThesis('{"items":[{"id":"i1","dot":"red","why":"It breaks — the margin point."}]}', 1)).toEqual([{ dot: "red", why: "It breaks, the margin point." }]);
+    expect(() => parseThesis('{"items":[{"id":"i1","dot":"red","why":"x"}]}', 2)).toThrow("i2 is missing");
+    expect(() => parseThesis('{"items":[{"id":"i1","dot":"orange","why":"x"}]}', 1)).toThrow("malformed");
   });
 });

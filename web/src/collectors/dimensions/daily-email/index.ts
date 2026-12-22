@@ -14,6 +14,7 @@ import { followUps } from "./followups";
 import { KEY_POINTS_SOURCE, keyPointsSource, writeKeyPoints } from "./key-points";
 import { ASSETS_URL, postMail, RECIPIENT_ROLES, recipientsFor } from "./mail";
 import { renderEmail } from "./render";
+import { thesisSource, thesisSubjects, THESIS_SOURCE, withThesisImpacts, writeThesis } from "./thesis-check";
 import { sendUrgentAlerts } from "./urgent";
 import { watched } from "./watched";
 
@@ -143,25 +144,33 @@ export const judgeSource: Source = {
 /**
  * The steps every email dimension runs (NEWS-KEY-POINTS-1124), round by round in one run: judge the new items, then for
  * the material ones read their text (`article`) and write 3 key points from it (`key-points`); each round's answers
- * reach silver before the next is planned. The Price Drivers an item bears on are read from step D, never asked here.
+ * reach silver before the next is planned; last, a stock with a thesis in the bank has them read against it
+ * (`thesis-check`, Thierry 2026-12-22). The Price Drivers an item bears on are read from step D, never asked here.
  */
-export const EMAIL_SOURCES = [judgeSource, articleSource, keyPointsSource];
-export const emailSubjects = async (db: Db, ctx?: SourceContext): Promise<string[]> => [...(await planBatches(db, ctx)), ...(await followUps(db))];
+export const EMAIL_SOURCES = [judgeSource, articleSource, keyPointsSource, thesisSource];
+export async function emailSubjects(db: Db, ctx?: SourceContext): Promise<string[]> {
+  const first = [...(await planBatches(db, ctx)), ...(await followUps(db))];
+  return [...first, ...(await thesisSubjects(db, first))];
+}
 export async function emailExpand(db: Db, soFar: BronzeFetch[]): Promise<string[]> {
   await writeSilver(db, soFar);
-  return followUps(db);
+  // What this run already asked is never asked again: only what is left holds a stock's thesis check back.
+  const asked = new Set(soFar.map((f) => f.subject));
+  const left = (await followUps(db)).filter((s) => !asked.has(s));
+  return [...left, ...(await thesisSubjects(db, left, soFar))];
 }
 /** Judge verdicts, texts and key points of this run's bronze -> silver (each idempotent: safe mid-run and at promotion). */
 export async function writeSilver(db: Db, fetches: BronzeFetch[]): Promise<Record<string, number>> {
   const verdicts = await writeVerdicts(db, fetches);
   const texts = await writeTexts(db, fetches);
   const points = await writeKeyPoints(db, fetches);
-  return { [JUDGE_SOURCE]: verdicts, [ARTICLE_SOURCE]: texts, [KEY_POINTS_SOURCE]: points };
+  const theses = await writeThesis(db, fetches);
+  return { [JUDGE_SOURCE]: verdicts, [ARTICLE_SOURCE]: texts, [KEY_POINTS_SOURCE]: points, [THESIS_SOURCE]: theses };
 }
 
 export const dailyEmailDim: Dimension = {
   name: DAILY_EMAIL_DIMENSION,
-  description: "Morning email: every new material news item, industry item and filing of the watchlist, judged once by Claude, with 3 key points read from its text and the Price Drivers it bears on.",
+  description: "Morning email: every new material news item, industry item and filing of the watchlist, judged once by Claude, with 3 key points read from its text, the Price Drivers it bears on and a dot against Thierry's thesis.",
   sources: EMAIL_SOURCES,
   subjects: emailSubjects,
   expand: emailExpand,
@@ -307,10 +316,10 @@ export async function promoteDailyEmail(db: Db, fetches: BronzeFetch[], ctx: Sou
   const fresh = (v: { kind: string; at: Date | null; createdAt: Date }) =>
     (v.at ?? v.createdAt).getTime() >= now.getTime() - (v.kind === "filing" ? FILING_WINDOW_MS : NEWS_WINDOW_MS);
   const material = (await db.select().from(dailyItemVerdicts).where(and(eq(dailyItemVerdicts.material, true), gt(dailyItemVerdicts.createdAt, cutoff)))).filter((v) => rank.has(v.symbol) && fresh(v));
-  const items: DigestItem[] = await withDriverImpacts(
+  const items: DigestItem[] = await withThesisImpacts(db, await withDriverImpacts(
     db,
     orderDigest(capPerCompany(material), rank).map((v) => ({ symbol: v.symbol, company: company.get(v.symbol)!, logo: logoOf.get(v.symbol) ?? null, kind: v.kind as Kind, itemId: v.itemId, title: v.title, url: v.url, publisher: v.publisher, at: v.at?.toISOString() ?? null, summary: v.summary!, why: v.why ?? "", importance: v.importance, level: v.level as DigestItem["level"], keyPoints: v.keyPoints ?? null })),
-  );
+  ));
   const email = items.length ? renderEmail(day, items, ASSETS_URL) : null;
   await db
     .insert(goldDailyDigests)

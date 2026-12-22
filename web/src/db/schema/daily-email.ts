@@ -34,6 +34,12 @@ export const dailyItemVerdicts = silver.table(
     level: text("level"),
     /** Material items: exactly 3 bullets on what the article or filing says, written from its TEXT (silver.daily_item_texts), once; null = no text read (yet). */
     keyPoints: text("key_points").array(),
+    /** What the item does to Thierry's thesis (`daily-email/thesis-check.ts`): `green` / `yellow` / `red`; null = no thesis, or not checked. */
+    thesisDot: text("thesis_dot").$type<ThesisDot>(),
+    /** One sentence on why. */
+    thesisWhy: text("thesis_why"),
+    /** The version of the thesis it was read against (app.thesis_versions id): an edited thesis is checked again. */
+    thesisVersion: uuid("thesis_version"),
     model: text("model").notNull(),
     bronzeId: uuid("bronze_id").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -116,6 +122,11 @@ export const urgentAlertSends = silver.table(
   (t) => [uniqueIndex("urgent_alert_sends_once").on(t.symbol, t.kind, t.itemId).where(sql`mode = 'full' and status <> 'failed'`)],
 );
 
+/** green = the news supports the thesis or leaves it intact, yellow = something to watch, red = it threatens the thesis. */
+export type ThesisDot = "green" | "yellow" | "red";
+/** An item read against Thierry's thesis; `dot` null = the stock has a thesis but this check did not run. */
+export type ThesisImpact = { dot: ThesisDot | null; why: string | null };
+
 export type DigestItem = {
   symbol: string;
   company: string;
@@ -137,6 +148,8 @@ export type DigestItem = {
   keyPoints?: string[] | null;
   /** The ticker's Price Drivers whose step D reading read this item (a change of the driver, or its leading indicator), reversals first; absent = none. */
   drivers?: DriverImpact[] | null;
+  /** What the item does to Thierry's own thesis (the bank, `app.thesis_versions`); absent = the stock has no thesis, so no dot. */
+  thesis?: ThesisImpact | null;
 };
 
 /** One Price Driver an item bears on: its name and confidence, and step D's reading of it against the narrative. */

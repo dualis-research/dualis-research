@@ -22,3 +22,4 @@ export * as emphasis from "./emphasis";
 export * as dailyEmail from "./daily-email";
 export * as thierryInputs from "./thierry-inputs";
 export * as builds from "./builds";
+export * as thesesBank from "./theses-bank";

@@ -15,6 +15,9 @@ import { day, numberFormat, utc } from "./format";
 import { consensusOf, getTicker } from "./queries";
 import { Rich } from "./rich";
 import { SourcedFigure } from "./sourced";
+import { ThesisSection } from "./thesis-section";
+import { getDb } from "@/db/client";
+import { latestThesis } from "@/theses/bank";
 
 /**
  * Level B: one ticker's analysis. The SAME content renders in the right panel (`variant="panel"`, from a Signals row)
@@ -26,7 +29,7 @@ import { itemHref } from "./item-href";
 export { itemHref };
 
 export async function analysisData(symbol: string, page = false) {
-  const [row, data, consensus, objects, chart, valuation, moves] = await Promise.all([
+  const [row, data, consensus, objects, chart, valuation, moves, thesis] = await Promise.all([
     boardRowOf(symbol),
     getTicker(symbol),
     consensusOf(symbol),
@@ -35,9 +38,10 @@ export async function analysisData(symbol: string, page = false) {
     getValuation(symbol),
     // The significant moves' markers sit on the Analysis page's chart only (the Signals panel stays light).
     page ? priceMoveMarkers(symbol) : [],
+    latestThesis(getDb(), symbol),
   ]);
   if (!row || !data) return null;
-  return { row, data, consensus, objects, chart, valuation, moves };
+  return { row, data, consensus, objects, chart, valuation, moves, thesis };
 }
 type Analysis = NonNullable<Awaited<ReturnType<typeof analysisData>>>;
 
@@ -144,7 +148,7 @@ function SignalHistory({ changes }: { changes: Analysis["objects"]["signalChange
  * its conclusion (the narrative sentence is step C's title); no other analysis section.
  */
 export function AnalysisBody({ analysis, variant }: { analysis: Analysis; variant: "panel" | "page" }) {
-  const { row, consensus, objects, chart, valuation, moves } = analysis;
+  const { row, consensus, objects, chart, valuation, moves, thesis } = analysis;
   const symbol = row.symbol;
   const gap = variant === "page" ? "gap-14" : "gap-10";
   return (
@@ -177,6 +181,9 @@ export function AnalysisBody({ analysis, variant }: { analysis: Analysis; varian
           )}
         </Drawers>
       )}
+
+      {/* Keyed: another ticker's panel never inherits an open editor. */}
+      <ThesisSection key={symbol} symbol={symbol} thesis={thesis && { id: thesis.id, text: thesis.text, day: day(thesis.savedAt) }} />
     </div>
   );
 }
