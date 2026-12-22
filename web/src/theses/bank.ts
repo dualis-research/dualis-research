@@ -23,7 +23,8 @@ export async function latestThesis(db: Db, symbol: string): Promise<ThesisVersio
   return row ?? null;
 }
 
-export type SaveResult = { ok: true } | { ok: false; error: string };
+/** `thesis` = the version now in the bank, so the page shows it without waiting for its next render. */
+export type SaveResult = { ok: true; thesis: ThesisVersion | null } | { ok: false; error: string };
 
 /**
  * Saves a new version. `basedOn` = the version the editor opened: when another one was saved since (a second tab), the
@@ -38,7 +39,8 @@ export async function saveThesis(db: Db, o: { symbol: string; text: string; save
     const last = await latestThesis(tx as unknown as Db, o.symbol);
     if ((last?.id ?? null) !== o.basedOn) return { ok: false, error: "This thesis was changed somewhere else since you opened it. Copy your text, reload the page, then edit again." };
     // clock_timestamp: the order of saves, whenever each transaction began.
-    if (text !== (last?.text ?? "")) await tx.insert(thesisVersions).values({ symbol: o.symbol, text, savedBy: o.savedBy, savedAt: sql`clock_timestamp()` });
-    return { ok: true };
+    if (text === (last?.text ?? "")) return { ok: true, thesis: last };
+    const [thesis] = await tx.insert(thesisVersions).values({ symbol: o.symbol, text, savedBy: o.savedBy, savedAt: sql`clock_timestamp()` }).returning();
+    return { ok: true, thesis: thesis! };
   });
 }

@@ -35,7 +35,7 @@ const type = (text: string) =>
   });
 
 it("Edit opens the text, Save sends it with the version it started from, then the section reads again", async () => {
-  save.mockResolvedValue({ ok: true });
+  save.mockResolvedValue({ ok: true, thesis: { id: "v2", text: "Long: margins doubled.", day: "23 Dec 2026" } });
   await show({ id: "v1", text: "Long: margins recover.", day: "22 Dec 2026" });
   expect(box.querySelector("textarea")).toBeNull();
   await click("Edit");
@@ -45,6 +45,14 @@ it("Edit opens the text, Save sends it with the version it started from, then th
   expect(save).toHaveBeenCalledWith("MNRO", "Long: margins doubled.", "v1");
   expect(refresh).toHaveBeenCalled();
   expect(box.querySelector("textarea")).toBeNull();
+  // The saved text shows at once, before the page renders again; the next edit starts from it.
+  expect(box.textContent).toContain("Long: margins doubled.");
+  await click("Edit");
+  await click("Save");
+  expect(save).toHaveBeenLastCalledWith("MNRO", "Long: margins doubled.", "v2");
+  // A newer version from the server wins over it.
+  await show({ id: "v3", text: "Short now.", day: "24 Dec 2026" });
+  expect(box.textContent).toContain("Short now.");
 });
 
 it("a refused save keeps the typed text and says why; Cancel drops it", async () => {

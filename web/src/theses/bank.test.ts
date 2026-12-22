@@ -14,7 +14,7 @@ const save = (symbol: string, text: string, basedOn: string | null) => saveThesi
 describe("the thesis bank", () => {
   it("keeps every version, the newest is the thesis; clearing it leaves the stock with none", async () => {
     expect(await latestThesis(db, "MNRO")).toBeNull();
-    expect(await save("MNRO", "  Long: margins\nrecover.  ", null)).toEqual({ ok: true });
+    expect(await save("MNRO", "  Long: margins\nrecover.  ", null)).toMatchObject({ ok: true, thesis: { text: "Long: margins\nrecover." } });
     const first = (await latestThesis(db, "MNRO"))!;
     expect(first.text).toBe("Long: margins\nrecover.");
     await save("PAL", "Short.", null);
@@ -30,7 +30,7 @@ describe("the thesis bank", () => {
     expect((await save("MNRO", "Two.", null)).ok).toBe(false);
     const id = (await latestThesis(db, "MNRO"))!.id;
     expect((await save("MNRO", "x".repeat(MAX_THESIS_CHARS + 1), id)).ok).toBe(false);
-    expect(await save("MNRO", "One.", id)).toEqual({ ok: true });
+    expect(await save("MNRO", "One.", id)).toMatchObject({ ok: true, thesis: { id } });
     expect((await latestThesis(db, "MNRO"))!.id).toBe(id);
   });
 });
