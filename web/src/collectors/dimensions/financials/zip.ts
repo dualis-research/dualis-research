@@ -1,8 +1,8 @@
 /**
  * Minimal ZIP reader (EDINET serves its XBRL-to-CSV as a zip): reads the central directory, inflates each entry.
- * Stored (0) and deflated (8) entries only, which is all EDINET uses. Node only (collectors).
+ * `wanted` = the only entries to inflate (a Word file without its pictures). Stored (0) and deflated (8) entries only, which is all EDINET uses. Node only (collectors).
  */
-export async function unzip(buf: Uint8Array): Promise<Map<string, Uint8Array>> {
+export async function unzip(buf: Uint8Array, wanted: (name: string) => boolean = () => true): Promise<Map<string, Uint8Array>> {
   // Lazy: the console bundle lists dimensions and must never pull in node:zlib.
   const spec = "node:zlib";
   const { inflateRawSync } = (await import(/* webpackIgnore: true */ spec)) as typeof import("node:zlib");
@@ -29,6 +29,10 @@ export async function unzip(buf: Uint8Array): Promise<Map<string, Uint8Array>> {
     const name = b.subarray(p + 46, p + 46 + nameLen).toString("utf8");
     const dataStart = local + 30 + b.readUInt16LE(local + 26) + b.readUInt16LE(local + 28);
     const data = b.subarray(dataStart, dataStart + compressed);
+    if (!wanted(name)) {
+      p += 46 + nameLen + extraLen + commentLen;
+      continue;
+    }
     if (method === 0) out.set(name, new Uint8Array(data));
     else if (method === 8) out.set(name, new Uint8Array(inflateRawSync(data)));
     else throw new Error(`zip: entry ${name} uses unsupported method ${method}`);

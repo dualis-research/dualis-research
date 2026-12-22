@@ -82,7 +82,7 @@ function Connect({ pending: started, again }: { pending: OnedriveStatus["pending
         <p>Sign in again to reconnect. Your research folder stays the same.</p>
       ) : (
         <p>
-          Connect your OneDrive so each thesis reads your research folder, and every new annual, half-year and quarterly report lands in the
+          Connect your OneDrive so your Claude can read your research folder, and every new annual, half-year and quarterly report lands in the
           company&apos;s folder, inside a &quot;Filings (Dualis)&quot; subfolder. Dualis never deletes or replaces your files.
         </p>
       )}
