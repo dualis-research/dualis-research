@@ -9,6 +9,8 @@ export type OnedriveStatus = {
   rootPath: string | null;
   hasRoot: boolean;
   lastError: string | null;
+  /** A sign-in started and not finished yet: its code, shown again after a reload. */
+  pending: { userCode: string; verificationUri: string } | null;
   companyFolders: number;
   createdFolders: number;
   documents: number;
@@ -31,6 +33,10 @@ export async function getOnedriveStatus(): Promise<OnedriveStatus> {
     rootPath: c?.rootPath ?? null,
     hasRoot: !!c?.rootItemId,
     lastError: c?.lastError ?? null,
+    pending:
+      c?.pendingUserCode && c.pendingVerificationUri && c.pendingExpiresAt && c.pendingExpiresAt > new Date()
+        ? { userCode: c.pendingUserCode, verificationUri: c.pendingVerificationUri }
+        : null,
     companyFolders: folders?.all ?? 0,
     createdFolders: folders?.created ?? 0,
     documents: docs?.all ?? 0,

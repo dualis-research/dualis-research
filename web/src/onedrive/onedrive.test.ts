@@ -10,6 +10,7 @@ import { filings, tickers } from "@/db/schema/silver";
 import type { Db } from "@/db/types";
 import { testDb } from "@/test/db";
 import { accessToken, pollDeviceLogin, setRoot, startDeviceLogin } from "./auth";
+import { keepOnedriveConnected } from "./keep-alive";
 import { FILINGS_FOLDER, filingFileName, isCoreFiling, matchFolder } from "./rules";
 
 const env = { AZURE_CLIENT_ID: "client-id", AZURE_TENANT_ID: "tenant-id", ONEDRIVE_TOKEN_KEY: btoa(String.fromCharCode(...new Uint8Array(32).fill(7))) };
@@ -209,6 +210,62 @@ describe("OneDrive sign-in", () => {
     await connect();
     ms.issuedRefresh = "something-else";
     await expect(accessToken(db, env, ms.fetch)).rejects.toThrow(/Reconnect from Settings > OneDrive/);
+  });
+});
+
+describe("staying connected (keep-alive)", () => {
+  const HOUR = 3_600_000;
+  const keep = (at = new Date()) => keepOnedriveConnected(db, env, ms.fetch, at);
+  const row = async () => (await db.select().from(onedriveConnection))[0];
+
+  it("finishes a sign-in whose Settings page was closed", async () => {
+    expect(await keep()).toBe("idle");
+    await startDeviceLogin(db, env, ms.fetch);
+    expect(await keep()).toBe("signing-in");
+    expect(await keep()).toBe("connected");
+    expect((await row()).account).toBe("thierry@example.com");
+  });
+
+  it("a new code clears the « code expired » message of the last one", async () => {
+    await startDeviceLogin(db, env, ms.fetch);
+    expect(await keep(new Date(Date.now() + HOUR))).toBe("failed");
+    expect((await row()).lastError).toMatch(/expired/);
+    await startDeviceLogin(db, env, ms.fetch);
+    expect((await row()).lastError).toBeNull();
+  });
+
+  it("renews the token once a day, with no file call", async () => {
+    await connect();
+    const t0 = Date.now();
+    expect(await keep(new Date(t0 + HOUR))).toBe("idle");
+    expect(await keep(new Date(t0 + 25 * HOUR))).toBe("renewed");
+    expect(await keep(new Date(t0 + 26 * HOUR))).toBe("idle");
+    expect(await keep(new Date(t0 + 50 * HOUR))).toBe("renewed");
+    expect(ms.calls).toEqual([]);
+  });
+
+  it("keeps the connection and folder after a failed renewal, and tries again an hour later", async () => {
+    await connect();
+    const good = ms.issuedRefresh;
+    ms.issuedRefresh = "something-else";
+    const at = Date.now() + 25 * HOUR;
+    await expect(keep(new Date(at))).rejects.toThrow(/Reconnect/);
+    await db.update(onedriveConnection).set({ updatedAt: new Date(at) });
+    expect(await keep(new Date(at + 60_000))).toBe("idle");
+    ms.issuedRefresh = good;
+    expect(await keep(new Date(at + 2 * HOUR))).toBe("renewed");
+    expect(await row()).toMatchObject({ lastError: null, rootPath: "/Research" });
+  });
+
+  it("does not report a failure when the other poller just finished the sign-in", async () => {
+    await startDeviceLogin(db, env, ms.fetch);
+    await pollDeviceLogin(db, env, ms.fetch);
+    const late = (async () => {
+      await pollDeviceLogin(db, env, ms.fetch);
+      return new Response(JSON.stringify({ error: "invalid_grant", error_description: "already redeemed" }), { status: 400 });
+    }) as unknown as typeof fetch;
+    expect(await pollDeviceLogin(db, env, late)).toEqual({ state: "connected", account: "thierry@example.com" });
+    expect((await row()).lastError).toBeNull();
   });
 });
 
