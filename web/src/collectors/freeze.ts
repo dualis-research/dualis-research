@@ -35,6 +35,20 @@ export function buildsAllowed(o: { enabled?: boolean; frozen?: boolean; allowedW
   return enabled && (!frozen || allowedWhileFrozen);
 }
 
+/**
+ * After a followed company publishes its results (Thierry 2026-12-22: « when the company release earnings report, i want
+ * it to be saved automatically to the drive. i want it to update the model automatically »). Two switches, each turned
+ * on only on his word, in a PR; either works while the rest of the compute is frozen:
+ * - `EARNINGS_SAVES_ON`: the `earnings-saves` dimension joins the runs that already scan filings for the watchlist
+ *   emails (02:00 UTC and every 6 hours). No Claude call.
+ * - `MODEL_UPDATES_ON`: a saved report queues a model update for the desk runner (`desk/update.ts`), Claude calls on his
+ *   subscription. Needs the saves: the update starts from the saved report.
+ */
+export const EARNINGS_SAVES_ON = false;
+export const MODEL_UPDATES_ON = false;
+export const EARNINGS_SAVES = "earnings-saves";
+export const modelUpdatesAllowed = (o: { saves?: boolean; updates?: boolean } = {}) => (o.saves ?? EARNINGS_SAVES_ON) && (o.updates ?? MODEL_UPDATES_ON);
+
 /** The watchlist news email: what the morning email (and the urgent one) read, nothing else. */
 export const EMAIL_RUNS = ["daily-email", "news-alert"] as const;
 export const EMAIL_SCAN = ["news", "filings", "translate"] as const;
@@ -46,10 +60,10 @@ export const WEBSITE_SYNC = ["content-posts", "cover-photos", "research-summary"
  * The dimensions a run may run while frozen: the website sync ones it names, plus the email ones and their scan when
  * the run names an email; nothing else.
  */
-export function allowedWhileFrozen(dimensions: readonly Dimension[], frozen = COMPUTE_FROZEN): readonly Dimension[] {
+export function allowedWhileFrozen(dimensions: readonly Dimension[], frozen = COMPUTE_FROZEN, saves = EARNINGS_SAVES_ON): readonly Dimension[] {
   if (!frozen) return dimensions;
   const names = dimensions.map((d) => d.name);
   const email = names.some((n) => (EMAIL_RUNS as readonly string[]).includes(n));
-  const allowed: readonly string[] = [...WEBSITE_SYNC, ...(email ? [...EMAIL_RUNS, ...EMAIL_SCAN] : [])];
+  const allowed: readonly string[] = [...WEBSITE_SYNC, ...(email ? [...EMAIL_RUNS, ...EMAIL_SCAN, ...(saves ? [EARNINGS_SAVES] : [])] : [])];
   return dimensions.filter((d) => allowed.includes(d.name));
 }

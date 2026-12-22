@@ -3,7 +3,7 @@ import { kpiDrivers } from "@/db/schema/analysis";
 import { completeWithSubscription } from "@/llm/complete";
 import { analysedSymbols } from "./dimensions/watchlist";
 import { allowedWhileFrozen, COMPUTE_FROZEN } from "./freeze";
-import { blocksFor, DIMENSIONS, dimensionsFor, newTickersFirst, stagesFor } from "./registry";
+import { blocksFor, DIMENSIONS, dimensionsFor, newTickersFirst, stagesFor, withEarningsSaves } from "./registry";
 import { runDimension, type RunReport } from "./runner";
 import type { Dimension } from "./types";
 
@@ -14,7 +14,7 @@ import type { Dimension } from "./types";
 async function main() {
   const arg = process.argv[2];
   if (!arg) throw new Error(`usage: pnpm collect <${["all", "core", "growth", "from:<dimension>", ...DIMENSIONS.map((d) => d.name)].join("|")}>`);
-  const asked = dimensionsFor(arg);
+  const asked = withEarningsSaves(dimensionsFor(arg));
   // Compute freeze (Thierry 2026-12-19, freeze.ts): only the watchlist news email and the website's content sync
   // (Thierry 2026-12-21) run until he lifts it.
   const allowed = allowedWhileFrozen(asked);

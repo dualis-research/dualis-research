@@ -30,6 +30,10 @@ subscription as the collector (`/srv/collector/claude.env`). **It builds nothing
 `web/src/collectors/freeze.ts` AND the compute freeze is lifted (or Thierry allows builds: `BUILDS_ALLOWED_WHILE_FROZEN`),
 each a PR on his word.**
 
+**Model updates after results (Thierry 2026-12-22)** go through the same queue and timer (`kind = update`, `src/desk/update.ts`),
+queued by `earnings-saves` in the 02:00 UTC email run and the 6-hourly news check. Off until `EARNINGS_SAVES_ON` and
+`MODEL_UPDATES_ON` in `freeze.ts`. Nothing to install: same image, same script. Outputs in `/srv/desk/work/<date>-<ticker>-update-<id>/`.
+
 Before the first build, on the server (root):
 1. `/srv/desk/docs` = Thierry's private documents, NEVER in git (copy them by `scp` from his OneDrive or Antoine's Mac):
    `Model Builder.docx`, `IC.docx`, `Dualis Reserach Process - Longs.docx` (names exact) and his model template

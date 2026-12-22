@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { allowedWhileFrozen, COMPUTE_FROZEN, WEBSITE_SYNC } from "./freeze";
-import { dimensionsFor } from "./registry";
+import { allowedWhileFrozen, COMPUTE_FROZEN, EARNINGS_SAVES_ON, MODEL_UPDATES_ON, modelUpdatesAllowed, WEBSITE_SYNC } from "./freeze";
+import { dimensionsFor, withEarningsSaves } from "./registry";
 
 const run = (arg: string, frozen?: boolean) => allowedWhileFrozen(dimensionsFor(arg), frozen).map((d) => d.name);
 
@@ -36,6 +36,20 @@ describe("compute freeze (Thierry 2026-12-19; the website sync let through, Thie
     for (const arg of ["core", "x-publish", "analysis", "news", "news,filings,translate", "content-accounts", "content-voices,content-ideas,content-picks", "content-drafts,content-visuals", "growth-outreach,substack-network", "sandbox-posts,sandbox-visuals,sandbox-image-fix,sandbox-review"]) {
       expect(run(arg)).toEqual([]);
     }
+  });
+
+  it("earnings saves and model updates: off until Thierry says yes; then the saves join the email runs only", () => {
+    expect([EARNINGS_SAVES_ON, MODEL_UPDATES_ON]).toEqual([false, false]);
+    const on = (arg: string, saves: boolean) => allowedWhileFrozen(withEarningsSaves(dimensionsFor(arg), saves), true, saves).map((d) => d.name);
+    for (const arg of ["news,filings,translate,news-alert", "news,filings,translate,daily-email"]) {
+      expect(on(arg, false)).not.toContain("earnings-saves");
+      expect(on(arg, true)).toContain("earnings-saves");
+      expect(on(arg, true)).not.toContain("onedrive-filings");
+    }
+    expect(on("all", true)).not.toContain("earnings-saves");
+    expect(run("earnings-saves")).toEqual([]);
+    expect(modelUpdatesAllowed({ saves: false, updates: true })).toBe(false);
+    expect(modelUpdatesAllowed({ saves: true, updates: true })).toBe(true);
   });
 
   it("lifted, runs what was asked", () => {

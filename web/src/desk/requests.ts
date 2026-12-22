@@ -1,5 +1,5 @@
-import { and, desc, eq, sql } from "drizzle-orm";
-import { type BuildRequest, buildRequests, type BuildStatus } from "@/db/schema/builds";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { type BuildKind, type BuildRequest, buildRequests, type BuildStatus } from "@/db/schema/builds";
 import type { Db } from "@/db/types";
 
 /**
@@ -9,27 +9,38 @@ import type { Db } from "@/db/types";
  */
 
 /** Queues a build for `symbol`, or returns the one already open. */
-export async function requestBuild(db: Db, symbol: string, requestedBy: string): Promise<{ created: boolean; request: BuildRequest }> {
-  const [created] = await db.insert(buildRequests).values({ symbol, requestedBy }).onConflictDoNothing().returning();
+export const requestBuild = (db: Db, symbol: string, requestedBy: string) => request(db, symbol, "build", requestedBy);
+
+/** Queues a model update after new results (Thierry 2026-12-22), or returns the one already open. */
+export const requestModelUpdate = (db: Db, symbol: string) => request(db, symbol, "update", "earnings-saves");
+
+async function request(db: Db, symbol: string, kind: BuildKind, requestedBy: string): Promise<{ created: boolean; request: BuildRequest }> {
+  const [created] = await db.insert(buildRequests).values({ symbol, kind, requestedBy }).onConflictDoNothing().returning();
   if (created) return { created: true, request: created };
   const [open] = await db
     .select()
     .from(buildRequests)
-    .where(and(eq(buildRequests.symbol, symbol), sql`${buildRequests.status} in ('queued', 'building')`));
+    .where(and(eq(buildRequests.symbol, symbol), eq(buildRequests.kind, kind), sql`${buildRequests.status} in ('queued', 'building')`));
   return { created: false, request: open };
 }
 
-/** The ticker's newest request, for the Analysis page. */
-export async function latestBuild(db: Db, symbol: string): Promise<BuildRequest | null> {
-  const [row] = await db.select().from(buildRequests).where(eq(buildRequests.symbol, symbol)).orderBy(desc(buildRequests.requestedAt)).limit(1);
+/** The ticker's newest request of a kind, for the Analysis page. */
+export async function latestBuild(db: Db, symbol: string, kind: BuildKind = "build"): Promise<BuildRequest | null> {
+  const [row] = await db
+    .select()
+    .from(buildRequests)
+    .where(and(eq(buildRequests.symbol, symbol), eq(buildRequests.kind, kind)))
+    .orderBy(desc(buildRequests.requestedAt))
+    .limit(1);
   return row ?? null;
 }
 
-/** Takes the oldest queued request and marks it building (one claimer wins, even with two runners). */
-export async function claimNext(db: Db): Promise<BuildRequest | null> {
+/** Takes the oldest queued request of the kinds allowed and marks it building (one claimer wins, even with two runners). */
+export async function claimNext(db: Db, kinds: BuildKind[] = ["build", "update"]): Promise<BuildRequest | null> {
+  if (!kinds.length) return null;
   const rows = await db.execute(sql`
     UPDATE app.build_requests SET status = 'building'
-    WHERE id = (SELECT id FROM app.build_requests WHERE status = 'queued' ORDER BY requested_at LIMIT 1 FOR UPDATE SKIP LOCKED)
+    WHERE id = (SELECT id FROM app.build_requests WHERE status = 'queued' AND ${inArray(sql`kind`, kinds)} ORDER BY requested_at LIMIT 1 FOR UPDATE SKIP LOCKED)
     RETURNING id`);
   const id = (Array.isArray(rows) ? rows : (rows as { rows: { id: string }[] }).rows)[0]?.id as string | undefined;
   if (!id) return null;
