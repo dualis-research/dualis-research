@@ -114,5 +114,8 @@ describe("the connector's document tools", () => {
     }
     expect(methods).toEqual([]);
     expect(isOwner(["thierry@dualisresearch.com"], null)).toBe(false);
+    expect(isOwner(["Thierry@fund.example"], "thierry@fund.example")).toBe(true); // he signs in with the connected account itself
+    expect(isOwner(["antoine@fund.example"], "thierry@fund.example")).toBe(false);
+    expect(isOwner([], "thierry@fund.example")).toBe(false);
   });
 });

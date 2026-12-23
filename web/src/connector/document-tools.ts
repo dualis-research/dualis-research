@@ -39,10 +39,14 @@ export const DOCUMENT_TOOLS = [
   },
 ] as const;
 
-/** The connected Microsoft account and the console user are the same person: same name before the @, on our domain. */
+/**
+ * The connected Microsoft account and the console user are the same person: he signs in with that very address (his fund's,
+ * refused until 2026-12-23), or with the same name before the @ on our domain.
+ */
 export function isOwner(emails: string[], account: string | null): boolean {
-  const name = account?.split("@")[0].toLowerCase();
-  return !!name && emails.some((e) => e.toLowerCase() === `${name}@dualisresearch.com`);
+  const mine = account?.toLowerCase();
+  const name = mine?.split("@")[0];
+  return !!mine && !!name && emails.some((e) => [mine, `${name}@dualisresearch.com`].includes(e.toLowerCase()));
 }
 
 const describe = (i: DriveItem, path = i.name) =>
