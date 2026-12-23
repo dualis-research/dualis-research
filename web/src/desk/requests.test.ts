@@ -4,7 +4,7 @@ import type { Db } from "@/db/types";
 import { testDb } from "@/test/db";
 import { buildsAllowed, COMPUTE_FROZEN } from "@/collectors/freeze";
 import { claimNext, finishBuild, latestBuild, requestAfterResults, requestBuild } from "./requests";
-import { runOnce } from "./runner";
+import { runOnce, runQueue } from "./runner";
 
 let db: Db;
 let close: () => Promise<void>;
@@ -77,6 +77,23 @@ describe("the build gate", () => {
 });
 
 describe("the order after results", () => {
+  it("one poll does the whole chain, and stops at a Claude limit", async () => {
+    for (const kind of ["refresh", "results", "update"] as const) await requestAfterResults(db, "MNRO", kind);
+    const ran: string[] = [];
+    let limited = true;
+    const build = async (r: { kind: string }) => {
+      ran.push(r.kind);
+      if (r.kind === "results" && limited) throw new Error("You've hit your 5-hour limit · resets 3:10pm (UTC)");
+      return { status: "done" as const };
+    };
+    expect(await runQueue(db, { allowed: true, build })).toBe("done, queued");
+    limited = false;
+    expect(await runQueue(db, { allowed: true, build })).toBe("done, done");
+    expect(ran).toEqual(["update", "results", "results", "refresh"]);
+    expect(await runQueue(db, { allowed: true, build })).toBe("idle");
+    expect(await runQueue(db, { allowed: false, build })).toBe("off");
+  });
+
   it("the document waits for the model, the IC report for both; other tickers do not", async () => {
     for (const kind of ["refresh", "results", "update"] as const) await requestAfterResults(db, "MNRO", kind);
     await requestAfterResults(db, "QMCO", "results");
