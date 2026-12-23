@@ -163,6 +163,46 @@ function Drop({ on, onDrop, children, className = "" }: { on: boolean; onDrop: (
   );
 }
 
+/** What only a person can do: these were scheduled in Substack's own composer, out of Buffer's reach. */
+function InSubstack({ posts, onClose }: { posts: SubstackPost[]; onClose: () => void }) {
+  const { pending, error, act } = useAct();
+  return (
+    <Dialog.Root open onOpenChange={(open) => !open && onClose()}>
+      <Dialog size="lg" className="flex max-h-[90vh] flex-col gap-4 overflow-y-auto p-6">
+        <div className="flex items-start justify-between gap-4">
+          <Dialog.Title className="text-lg font-semibold">Change these in Substack</Dialog.Title>
+          <Dialog.Close render={(props) => <Button {...props} variant="secondary" shape="square" icon={<XIcon />} aria-label="Close" />} />
+        </div>
+        <p className="m-0 text-sm text-kumo-subtle">They were scheduled in Substack itself, so only you can change them there. New York time.</p>
+        <ul className="m-0 flex list-none flex-col gap-3 p-0">
+          {posts.map((p) => {
+            const still = substackStill(p)!;
+            return (
+              <li key={p.id} className="flex flex-wrap items-center gap-3 rounded-md p-3 ring-1 ring-kumo-line">
+                <div className="flex min-w-0 flex-1 flex-col gap-1">
+                  <span className="text-sm break-words text-kumo-strong">{p.title}</span>
+                  <span className="text-sm text-kumo-warning">
+                    {p.scheduledFor ? `Move from ${dayMonth(still)}, ${time(still)} to ${dayMonth(p.scheduledFor)}, ${time(p.scheduledFor)}` : `Remove it, still set for ${dayMonth(still)}, ${time(still)}`}
+                  </span>
+                </div>
+                <Button variant="secondary" disabled={pending} onClick={() => act(() => confirmMovedAction(p.id, p.version))}>
+                  Done
+                </Button>
+              </li>
+            );
+          })}
+        </ul>
+        <div>
+          <Button variant="primary" icon={ArrowSquareOutIcon} onClick={() => window.open("https://substack.com/home", "_blank", "noopener,noreferrer")}>
+            Open Substack
+          </Button>
+        </div>
+        <Problem text={error} />
+      </Dialog>
+    </Dialog.Root>
+  );
+}
+
 function PostDialog({ post, now, connected, place, onClose }: { post: SubstackPost; now: Date; connected: boolean; place: (moves: { id: string; at: Date | null }[]) => void; onClose: () => void }) {
   const { pending, error, act } = useAct();
   const [when, setWhen] = useState(post.scheduledFor ? toInput(post.scheduledFor) : "");
@@ -216,14 +256,9 @@ function PostDialog({ post, now, connected, place, onClose }: { post: SubstackPo
               Mark as posted
             </Button>
           )}
-          {can && still && post.scheduledFor && (
+          {can && still && (
             <Button variant="secondary" disabled={pending} onClick={() => act(() => confirmMovedAction(post.id, post.version), onClose)}>
-              I changed it in Substack
-            </Button>
-          )}
-          {post.onSubstack && post.status === "scheduled" && (
-            <Button variant="ghost" disabled={pending} onClick={() => act(() => unscheduleAction(post.id, post.version), onClose)}>
-              I removed it from Substack
+              {post.scheduledFor ? "I changed it in Substack" : "I removed it from Substack"}
             </Button>
           )}
           {can && !post.onSubstack && (
@@ -257,6 +292,8 @@ function Calendar({ posts: saved, approver, connected, now }: { posts: SubstackP
   const [openId, setOpenId] = useState<string | null>(null);
   const [sending, setSending] = useState<{ done: number; all: number } | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
+  const [told, setTold] = useState<string | null>(null);
+  const [inSubstack, setInSubstack] = useState(false);
   /** Moves shown at once, until the saved ones arrive. */
   const [moved, setMoved] = useState<Map<string, Date | null>>(new Map());
   useEffect(() => setMoved(new Map()), [saved, error]);
@@ -280,6 +317,7 @@ function Calendar({ posts: saved, approver, connected, now }: { posts: SubstackP
     });
     if (!real.length) return;
     setFailed(null);
+    setTold(null);
     setMoved(new Map(real.map((m) => [m.id, m.at])));
     act(() => placeAction(real.map((m) => ({ id: m.id, version: m.version, at: m.at?.toISOString() ?? null }))));
   };
@@ -304,8 +342,17 @@ function Calendar({ posts: saved, approver, connected, now }: { posts: SubstackP
   };
 
   const todo = posts.filter((p) => toSend(p, now)).sort((a, b) => (a.scheduledFor?.getTime() ?? 0) - (b.scheduledFor?.getTime() ?? 0));
-  const send = async () => {
+  /** Moved or removed here, still at its old time in Substack's own scheduler. */
+  const byPerson = posts.filter((p) => movable(p, now) && substackStill(p));
+  const changes = todo.length + byPerson.length;
+  /** Makes Substack match the calendar: what was added, moved or taken off since the last click. */
+  const update = async () => {
     setFailed(null);
+    setTold(null);
+    if (!changes) return setTold("Nothing changed since the last update.");
+    if (byPerson.length) setInSubstack(true);
+    if (!todo.length) return;
+    if (!connected) return setFailed(`Buffer is not connected yet: ${todo.length === 1 ? "1 post waits" : `${todo.length} posts wait`} for it.`);
     const errors: string[] = [];
     let done = 0;
     for (const p of todo) {
@@ -323,7 +370,8 @@ function Calendar({ posts: saved, approver, connected, now }: { posts: SubstackP
       }
     }
     setSending(null);
-    if (errors.length) setFailed([`${done} of ${todo.length} sent.`, ...errors].join("\n"));
+    if (errors.length) setFailed([`${done} of ${todo.length} updated.`, ...errors].join("\n"));
+    else setTold(`Substack is updated: ${done === 1 ? "1 post" : `${done} posts`}.`);
     router.refresh();
   };
 
@@ -348,13 +396,14 @@ function Calendar({ posts: saved, approver, connected, now }: { posts: SubstackP
             Shuffle
           </Button>
           {approver && (
-            <Button variant="primary" icon={PaperPlaneTiltIcon} loading={sending !== null} disabled={busy || !connected || !todo.length} onClick={() => void send()}>
-              {sending ? `Sending ${sending.done + 1} of ${sending.all}` : `Schedule to Substack${todo.length ? ` · ${todo.length}` : ""}`}
+            <Button variant="primary" icon={PaperPlaneTiltIcon} loading={sending !== null} disabled={busy} onClick={() => void update()}>
+              {sending ? `Updating ${sending.done + 1} of ${sending.all}` : `Update Substack${changes ? ` · ${changes}` : ""}`}
             </Button>
           )}
         </div>
       </div>
       <Problem text={error ?? failed} />
+      {told && <p role="status" className="m-0 text-sm text-kumo-subtle">{told}</p>}
       {approver && !connected && <p className="m-0 text-sm text-kumo-subtle">Buffer is not connected yet.</p>}
 
       <ul className="m-0 flex list-none flex-wrap gap-x-5 gap-y-2 p-0 text-sm" aria-label="This week's mix">
@@ -425,6 +474,7 @@ function Calendar({ posts: saved, approver, connected, now }: { posts: SubstackP
           <div className="rounded-md border border-dashed border-kumo-line px-3 py-4 text-sm text-kumo-subtle">None</div>
         )}
       </Drop>
+      {inSubstack && byPerson.length > 0 && <InSubstack posts={byPerson} onClose={() => setInSubstack(false)} />}
       {opened && <PostDialog key={opened.id} post={opened} now={now} connected={connected} place={place} onClose={() => setOpenId(null)} />}
     </div>
   );

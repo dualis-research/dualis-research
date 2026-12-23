@@ -79,3 +79,14 @@ it("a post removed from Substack by hand is written and approved again like any 
   expect(await unschedulePost(db, thierry, p!.id, 1)).toEqual({ ok: true });
   expect((await all())[0]).toMatchObject({ status: "liked", onSubstack: false, scheduledFor: null });
 });
+
+it("once a person removed it from Substack, a post taken off the calendar is the button's to send again", async () => {
+  const later = new Date(Date.now() + 7_200_000);
+  await importPosts(db, [{ ...base, status: "on-substack", at: new Date(Date.now() + 3_600_000).toISOString(), file: PNG }]);
+  const { id } = (await all())[0]!;
+  await placePosts(db, thierry, [{ id, version: 1, at: null }]);
+  expect(await confirmMoved(db, thierry, id, 2)).toEqual({ ok: true });
+  expect((await all())[0]).toMatchObject({ status: "scheduled", onSubstack: false, scheduledFor: null, bufferFor: null });
+  await placePosts(db, thierry, [{ id, version: 3, at: later }]);
+  expect(toSend((await all())[0]!, new Date())).toBe("create");
+});
