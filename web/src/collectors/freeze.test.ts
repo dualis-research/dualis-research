@@ -59,15 +59,15 @@ describe("compute freeze (Thierry 2026-12-19; the website sync let through, Thie
     expect(modelUpdatesAllowed({ saves: true, updates: true })).toBe(true);
   });
 
-  it("the one try is Quantum (Thierry 2026-12-23), and ends when a general switch turns on", () => {
-    expect(EARNINGS_TRIAL).toBe("QMCO");
-    expect([earningsTrial(), earningsSavesAllowed(), modelUpdatesAllowed()]).toEqual(["QMCO", true, true]);
+  it("the one try is Miraial (Thierry 2026-12-23), and ends when a general switch turns on", () => {
+    expect(EARNINGS_TRIAL).toBe("4238.T");
+    expect([earningsTrial(), earningsSavesAllowed(), modelUpdatesAllowed()]).toEqual(["4238.T", true, true]);
     expect(earningsTrial({ saves: true })).toBeNull();
     expect([earningsSavesAllowed({ trial: null }), modelUpdatesAllowed({ trial: null })]).toEqual([false, false]);
   });
 
-  it("the « Latest update » document has its own one try, Water Oasis (Thierry 2026-12-23)", () => {
-    expect([documentTrial(), documentsAllowed()]).toEqual(["1161.HK", true]);
+  it("the « Latest update » document has its own one try, Miraial (Thierry 2026-12-23)", () => {
+    expect([documentTrial(), documentsAllowed()]).toEqual(["4238.T", true]);
     expect(documentsAllowed({ document: null })).toBe(false);
     expect([documentTrial({ saves: true, updates: true }), documentsAllowed({ saves: true, updates: true })]).toEqual([null, true]);
     expect(documentsAllowed({ saves: true })).toBe(false);
