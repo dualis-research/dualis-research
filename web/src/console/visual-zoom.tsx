@@ -7,7 +7,7 @@ import { DownloadSimpleIcon, XIcon } from "@phosphor-icons/react";
  * A visual's thumbnail in the draft panel; a click opens it large in a modal, the only place with its Download (Kevin
  * 2026-11-09: « Seulement dans la modale d'agrandissement tu mets le bouton download, pas dans le right panel »).
  */
-export function VisualZoom({ src, video, title, alt, downloadHref }: { src: string; video: boolean; title: string; alt: string; downloadHref: string }) {
+export function VisualZoom({ src, video, whole = false, title, alt, downloadHref }: { src: string; video: boolean; /** The thumbnail shows the entire picture, never cropped to 16:9. */ whole?: boolean; title: string; alt: string; downloadHref: string }) {
   return (
     <Dialog.Root>
       <Dialog.Trigger
@@ -17,7 +17,7 @@ export function VisualZoom({ src, video, title, alt, downloadHref }: { src: stri
               <video src={src} muted loop playsInline preload="metadata" className="pointer-events-none aspect-video w-full rounded-md bg-black" />
             ) : (
               // eslint-disable-next-line @next/next/no-img-element -- a private file streamed by our own route, never optimised
-              <img src={src} alt={alt} loading="lazy" className="aspect-video w-full rounded-md object-cover" />
+              <img src={src} alt={alt} loading="lazy" className={`w-full rounded-md ${whole ? "h-auto" : "aspect-video object-cover"}`} />
             )}
           </button>
         )}
