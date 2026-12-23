@@ -3,8 +3,9 @@
 import { revalidatePath } from "next/cache";
 import { withWriteDb } from "@/db/write";
 import type { Db } from "@/db/types";
+import { type BufferOptions, sendPost, type SendResult, syncPosted, takeBack } from "@/substack-posts/buffer";
 import { currentPerson } from "@/substack-posts/person";
-import { type ActResult, approvePost, judgePost, markPosted, type Person, saveNote, unschedulePost } from "@/substack-posts/posts";
+import { type ActResult, approvePost, judgePost, markPosted, type Person, placePosts, type PostDetails, saveDetails, saveNote } from "@/substack-posts/posts";
 
 /** The acts of the « Substack posts » page (Thierry 2026-12-23). Signed-in users only; the approver's acts are checked in `posts.ts`. */
 async function run(fn: (db: Db, person: Person) => Promise<ActResult>): Promise<ActResult> {
@@ -24,13 +25,39 @@ export async function saveNoteAction(id: string, version: number, text: string):
   return run((db, p) => saveNote(db, p, id, version, text));
 }
 
-/** `when` = an ISO instant: the browser turns the picked local time into it. */
-export async function approveAction(id: string, version: number, text: string, when: string): Promise<ActResult> {
-  return run((db, p) => approvePost(db, p, id, version, text, new Date(when)));
+export async function saveDetailsAction(id: string, version: number, details: PostDetails): Promise<ActResult> {
+  return run((db, p) => saveDetails(db, p, id, version, details));
+}
+
+export async function approveAction(id: string, version: number, text: string): Promise<ActResult> {
+  return run((db, p) => approvePost(db, p, id, version, text));
+}
+
+/** `at` = an ISO instant: the browser turns the picked local time into it; null = off the calendar. */
+export async function placeAction(moves: { id: string; version: number; at: string | null }[]): Promise<ActResult> {
+  if (moves.length > 100) return { ok: false, error: "Too many posts at once." };
+  return run((db, p) => placePosts(db, p, moves.map((m) => ({ ...m, at: m.at === null ? null : new Date(m.at) }))));
+}
+
+const buffer = (): BufferOptions | null => (process.env.BUFFER_API_KEY ? { key: process.env.BUFFER_API_KEY } : null);
+
+/** One post a call: the button sends them one after the other, a week of pictures would outlast one request. */
+export async function sendAction(id: string, version: number): Promise<SendResult> {
+  const person = await currentPerson();
+  const o = buffer();
+  if (!person || !o) return { ok: false, error: person ? "Buffer is not connected yet." : "Sign in to the console first.", stop: true };
+  return withWriteDb((db) => sendPost(db, person, id, version, o));
+}
+
+/** Marks what went out since the last visit; true when something changed. */
+export async function syncAction(): Promise<boolean> {
+  const o = buffer();
+  if (!o || !(await currentPerson())) return false;
+  return (await withWriteDb((db) => syncPosted(db, o))) > 0;
 }
 
 export async function unscheduleAction(id: string, version: number): Promise<ActResult> {
-  return run((db, p) => unschedulePost(db, p, id, version));
+  return run((db, p) => takeBack(db, p, id, version, buffer()));
 }
 
 export async function markPostedAction(id: string, version: number): Promise<ActResult> {
