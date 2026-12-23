@@ -1,7 +1,7 @@
 import { and, desc, eq, gt, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import { SUBSTACK_POST_KINDS, type SubstackPostKind, type SubstackPostStatus, substackPosts } from "@/db/schema/substack-posts";
 import type { Db } from "@/db/types";
-import { compose, missing } from "./compose";
+import { compose, missing, substackStill } from "./compose";
 
 /** Reads and writes of the « Substack posts » page (`app.substack_posts`). Who may do what is checked by the caller's `Person`. */
 
@@ -171,6 +171,9 @@ export async function approvePost(db: Db, person: Person, id: string, version: n
   return act(db, person, id, version, ["liked"], { note: whole.note, status: "scheduled", scheduledFor: null });
 }
 
+/** When a post scheduled in Substack itself really goes out, whatever the calendar says. */
+const outAt = sql<Date>`coalesce(${substackPosts.bufferFor}, ${substackPosts.scheduledFor})`;
+
 export type Move = { id: string; version: number; /** Null = off the calendar, back among the approved ones. */ at: Date | null };
 
 /** Puts approved posts at their places on the calendar, all of them or none (a shuffle, a swap). Substack follows only at the button. */
@@ -182,9 +185,14 @@ export async function placePosts(db: Db, person: Person, moves: Move[]): Promise
       for (const m of moves) {
         const rows = await tx
           .update(substackPosts)
-          .set({ scheduledFor: m.at, version: sql`${substackPosts.version} + 1`, updatedBy: person.userId, updatedAt: sql`now()` })
-          // One whose time in Buffer has passed is already out.
-          .where(and(eq(substackPosts.id, m.id), eq(substackPosts.version, m.version), eq(substackPosts.status, "scheduled"), eq(substackPosts.onSubstack, false), or(isNull(substackPosts.bufferFor), gt(substackPosts.bufferFor, sql`now()`))))
+          .set({
+            scheduledFor: m.at,
+            // Scheduled in Substack itself: the time it really goes out is kept, only a person can change it there.
+            bufferFor: sql`case when ${substackPosts.onSubstack} then coalesce(${substackPosts.bufferFor}, ${substackPosts.scheduledFor}) else ${substackPosts.bufferFor} end`,
+            version: sql`${substackPosts.version} + 1`, updatedBy: person.userId, updatedAt: sql`now()`,
+          })
+          // One whose time on Substack has passed is already out.
+          .where(and(eq(substackPosts.id, m.id), eq(substackPosts.version, m.version), eq(substackPosts.status, "scheduled"), or(isNull(substackPosts.bufferFor), gt(substackPosts.bufferFor, sql`now()`)), or(eq(substackPosts.onSubstack, false), gt(outAt, sql`now()`))))
           .returning({ id: substackPosts.id });
         if (!rows.length) throw new Changed();
       }
@@ -204,12 +212,19 @@ export async function unschedulePost(db: Db, person: Person, id: string, version
   return act(db, person, id, version, ["scheduled"], { status: "liked", scheduledFor: null, onSubstack: false, bufferFor: null, bufferClaimedAt: null, bufferError: null });
 }
 
+/** Someone gave a post its calendar time in Substack itself: both agree again. */
+export async function confirmMoved(db: Db, person: Person, id: string, version: number): Promise<ActResult> {
+  const post = await getPost(db, id);
+  if (!post || !substackStill(post) || !post.scheduledFor || post.bufferFor! <= new Date()) return { ok: false, error: CHANGED };
+  return act(db, person, id, version, ["scheduled"], { bufferFor: null });
+}
+
 /** Substack published by itself the ones scheduled there, once their time has passed. Returns how many. */
 export async function markOut(db: Db, now = new Date()): Promise<number> {
   const rows = await db
     .update(substackPosts)
-    .set({ status: "posted", version: sql`${substackPosts.version} + 1`, updatedAt: now })
-    .where(and(eq(substackPosts.status, "scheduled"), eq(substackPosts.onSubstack, true), lte(substackPosts.scheduledFor, now)))
+    .set({ status: "posted", scheduledFor: outAt, version: sql`${substackPosts.version} + 1`, updatedAt: now })
+    .where(and(eq(substackPosts.status, "scheduled"), eq(substackPosts.onSubstack, true), lte(outAt, now)))
     .returning({ id: substackPosts.id });
   return rows.length;
 }
