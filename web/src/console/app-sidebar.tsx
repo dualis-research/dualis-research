@@ -8,6 +8,7 @@ import {
   LightningIcon,
   ListBulletsIcon,
   BriefcaseIcon,
+  ImagesIcon,
   NotePencilIcon,
   TestTubeIcon,
   TrendUpIcon,
@@ -26,6 +27,7 @@ const RESEARCH = [
 
 const BUSINESS = [
   { href: "/content", label: "Content", icon: NotePencilIcon },
+  { href: "/substack-posts", label: "Substack posts", icon: ImagesIcon },
   { href: "/growth", label: "Growth", icon: TrendUpIcon },
 ] as const;
 
