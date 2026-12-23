@@ -11,6 +11,7 @@ import { filings } from "@/db/schema/silver";
 import type { Db } from "@/db/types";
 import { testDb } from "@/test/db";
 import type { claude } from "./build";
+import { recalculate } from "./read-model";
 import { claimNext, requestModelUpdate } from "./requests";
 import { applyChanges, updatedName, updateRequest } from "./update";
 
@@ -104,6 +105,28 @@ describe.runIf(tools)("putting the results in (real workbook)", { timeout: 120_0
     expect(after.v["Dualis update 2026-12-22!C3"]).toBe(120);
     expect(after.v["Dualis update 2026-12-22!C4"]).toBe("=D2*0.6");
     expect(readFileSync(model).equals(bytes)).toBe(true);
+  });
+
+  it("reads the values Excel stored, fills only the blank ones, and answers XLOOKUP itself", async () => {
+    const sheet = (stored: string) => `
+import sys, zipfile, openpyxl
+wb = openpyxl.Workbook(); ws = wb.active; ws.title = "Model"
+for r in (["Year", 2026, 2027], ["Base", 0.31, 0.62], ["Return", "=_xlfn.XLOOKUP(2027,B1:C1,B2:C2)"], ["Twice", "=B3*2"], ["None", '=_xlfn.XLOOKUP(2030,B1:C1,B2:C2,"a, b")']): ws.append(r)
+wb.save("%s.tmp" % sys.argv[1])
+z = zipfile.ZipFile("%s.tmp" % sys.argv[1])
+with zipfile.ZipFile(sys.argv[1], "w") as o:
+    for n in z.namelist():
+        d = z.read(n).decode()
+        o.writestr(n, d.replace("B2:C2)</f><v />", "B2:C2)</f><v>${stored}</v>").replace("B2:C2)</f><v></v>", "B2:C2)</f><v>${stored}</v>") if "worksheets/sheet" in n else d)
+`;
+    const values = async (stored: string) => {
+      const file = join(dir, "lookup.xlsx");
+      execFileSync("python3", ["-I", "-c", sheet(stored), file]);
+      await recalculate("python3", file, join(dir, "values.xlsx"));
+      return JSON.parse(execFileSync("python3", ["-I", "-c", "import sys, json, openpyxl; ws = openpyxl.load_workbook(sys.argv[1], data_only=True).active; print(json.dumps([ws['B3'].value, ws['B4'].value, ws['B5'].value]))", join(dir, "values.xlsx")], { encoding: "utf8" }));
+    };
+    expect(await values("")).toEqual([0.62, 1.24, "a, b"]);
+    expect((await values("0.7"))[0]).toBe(0.7);
   });
 
   it("refuses an unexplained overwrite, an emptied cell, a missing source or sheet, a merged cell; reports new errors", async () => {
