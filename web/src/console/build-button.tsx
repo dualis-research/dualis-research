@@ -6,7 +6,7 @@ import { useState, useTransition } from "react";
 import type { BuildStatus } from "@/db/schema/builds";
 import { requestBuildAction } from "./build-actions";
 
-export type LatestBuild = { status: BuildStatus; note: string | null; modelUrl: string | null; reportUrl: string | null; day: string } | null;
+export type LatestBuild = { status: BuildStatus; note: string | null; title: string | null; modelUrl: string | null; reportUrl: string | null; day: string } | null;
 
 const BADGE: Record<BuildStatus, { label: string; variant: "neutral" | "warning" | "success" | "error" }> = {
   queued: { label: "Queued", variant: "neutral" },
@@ -17,19 +17,28 @@ const BADGE: Record<BuildStatus, { label: string; variant: "neutral" | "warning"
   skipped: { label: "Not needed", variant: "neutral" },
 };
 
-/** The last automatic model update after new results (Thierry 2026-12-22): its state and its file. */
-export function ModelUpdate({ latest }: { latest: LatestBuild }) {
+/** After new results: the updated model (Thierry 2026-12-22) and, next to it, the « Latest update » document (2026-12-23). */
+export function AfterResults({ update, document }: { update: LatestBuild; document: LatestBuild }) {
+  return (
+    <>
+      <ResultsRow name="Model update after results" latest={update} link="Updated model" url={update?.modelUrl} />
+      <ResultsRow name="Latest update" latest={document} link={document?.title ?? "Latest update"} url={document?.reportUrl} />
+    </>
+  );
+}
+
+function ResultsRow({ name, latest, link, url }: { name: string; latest: LatestBuild; link: string; url?: string | null }) {
   if (!latest) return null;
   const badge = BADGE[latest.status];
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-kumo-default">
-      <span>Model update after results</span>
+      <span>{name}</span>
       <Badge appearance="dot" variant={badge.variant}>
         {badge.label} · {latest.day}
       </Badge>
-      {latest.modelUrl && (
-        <a className="text-kumo-link underline" href={latest.modelUrl} target="_blank" rel="noreferrer">
-          Updated model ↗
+      {url && (
+        <a className="text-kumo-link underline" href={url} target="_blank" rel="noreferrer">
+          {link} ↗
         </a>
       )}
       {latest.note && latest.status !== "done" && <span className="text-kumo-subtle">{latest.note}</span>}

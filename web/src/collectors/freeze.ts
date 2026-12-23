@@ -58,6 +58,11 @@ export const MODEL_UPDATES_ON = false;
 export const EARNINGS_TRIAL: string | null = "QMCO";
 /** Reaches back to the last results of the company tried; the general saves read `EARNINGS_DAYS`. */
 export const EARNINGS_TRIAL_DAYS = 60;
+/**
+ * The same, for the « Latest update » document written after results (`desk/results.ts`, Thierry 2026-12-23): it follows
+ * `MODEL_UPDATES_ON`; before that, ONE document for ONE ticker (« try with water oasis »).
+ */
+export const DOCUMENT_TRIAL: string | null = "1161.HK";
 export const EARNINGS_SAVES = "earnings-saves";
 type EarningsSwitches = { saves?: boolean; updates?: boolean; trial?: string | null };
 const earningsSwitches = ({ saves = EARNINGS_SAVES_ON, updates = MODEL_UPDATES_ON, trial = EARNINGS_TRIAL }: EarningsSwitches) => ({ saves, updates, trial });
@@ -70,6 +75,14 @@ export const earningsSavesAllowed = (o: EarningsSwitches = {}) => earningsSwitch
 export function modelUpdatesAllowed(o: EarningsSwitches = {}): boolean {
   const { saves, updates } = earningsSwitches(o);
   return (saves && updates) || earningsTrial(o) !== null;
+}
+
+/** The one ticker the « Latest update » document is limited to, or null once a general switch is on (or no try). */
+export function documentTrial({ document = DOCUMENT_TRIAL, ...o }: EarningsSwitches & { document?: string | null } = {}): string | null {
+  return earningsTrial({ ...o, trial: document });
+}
+export function documentsAllowed({ document = DOCUMENT_TRIAL, ...o }: EarningsSwitches & { document?: string | null } = {}): boolean {
+  return modelUpdatesAllowed({ ...o, trial: document });
 }
 
 /** The watchlist news email: what the morning email (and the urgent one) read, nothing else. */

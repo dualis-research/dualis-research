@@ -23,7 +23,7 @@ import type { BuildOutcome } from "./requests";
 
 export const run = promisify(execFile);
 export const HERE = fileURLToPath(new URL(".", import.meta.url));
-const SKILL = fileURLToPath(new URL("../../../.claude/skills/dualis-charts", import.meta.url));
+export const SKILL = fileURLToPath(new URL("../../../.claude/skills/dualis-charts", import.meta.url));
 export const OPUS = "opus";
 export const SONNET = "sonnet";
 export const BUILD_TOOLS = ["Bash", "Read", "Write", "Edit", "Glob", "Grep"];
@@ -83,7 +83,7 @@ export async function secCik(symbol: string): Promise<string | null> {
 export const csv = (rows: unknown[][]) => rows.map((r) => r.map((v) => `"${String(v ?? "").replace(/"/g, '""')}"`).join(",")).join("\n");
 
 /** What the builders read from the console: its stored documents page by page, every filing's link, daily prices. */
-async function exportInputs(db: Db, symbol: string, dir: string): Promise<void> {
+export async function exportInputs(db: Db, symbol: string, dir: string): Promise<void> {
   await mkdir(join(dir, "filings"), { recursive: true });
   const docs = await db.select().from(documents).where(eq(documents.symbol, symbol)).orderBy(desc(documents.filedAt));
   for (const d of docs) {

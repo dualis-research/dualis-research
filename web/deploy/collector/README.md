@@ -33,6 +33,8 @@ each a PR on his word.**
 **Model updates after results (Thierry 2026-12-22)** go through the same queue and timer (`kind = update`, `src/desk/update.ts`),
 queued by `earnings-saves` in the 02:00 UTC email run and the 6-hourly news check. Off until `EARNINGS_SAVES_ON` and
 `MODEL_UPDATES_ON` in `freeze.ts` (`EARNINGS_TRIAL` there = one ticker's last results saved and its model updated, once). Nothing to install: same image, same script. Outputs in `/srv/desk/work/<date>-<ticker>-update-<id>/`.
+The « Latest update » document of the same results (`kind = results`, `src/desk/results.ts`, Thierry 2026-12-23) follows the same switch
+(its one try: `DOCUMENT_TRIAL`); outputs in `/srv/desk/work/<date>-<ticker>-results-<id>/`.
 
 Before the first build, on the server (root):
 1. `/srv/desk/docs` = Thierry's private documents, NEVER in git (copy them by `scp` from his OneDrive or Antoine's Mac):
