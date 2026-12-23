@@ -1,6 +1,8 @@
 import type { SubstackPostKind } from "@/db/schema/substack-posts";
+import { dateFormat } from "./format";
 
-/** The calendar of the « Substack posts » page: Thierry's weekly mix, the week's times and the shuffle. Pure, in the reader's own time zone. */
+/** The calendar of the « Substack posts » page: Thierry's weekly mix, the week's times and the shuffle. Pure, on New York's clock whatever computer it is opened on (Thierry 2026-12-23: « schedule for the nyc timezone »). */
+export const ZONE = "America/New_York";
 
 /** His mix of 2026-12-23, 22 posts a week. */
 export const KINDS: Record<SubstackPostKind, { label: string; plural: string; perWeek: number }> = {
@@ -21,22 +23,56 @@ export const THEMES = ["Tech", "Stock market", "Positioning", "Rates", "Real est
 const TIMES = [[9, 0], [11, 30], [14, 0]] as const;
 const EXTRA = { day: 2, time: [17, 0] } as const;
 
-export const addDays = (d: Date, n: number) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n, d.getHours(), d.getMinutes());
-/** Monday 00:00 of the week `d` is in. */
-export const weekStart = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate() - ((d.getDay() + 6) % 7));
-export const sameDay = (a: Date, b: Date) => a.toDateString() === b.toDateString();
+const PARTS = { timeZone: ZONE, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric" } as const;
+/** What New York's calendar and clock read at that instant. */
+function clock(d: Date): { y: number; m: number; d: number; h: number; min: number } {
+  const p = Object.fromEntries(dateFormat("en-US", PARTS).formatToParts(d).map((x) => [x.type, Number(x.value)]));
+  return { y: p.year!, m: p.month!, d: p.day!, h: p.hour!, min: p.minute! };
+}
+/** The instant New York's clock reads this (a day past the month's end rolls over). */
+export function newYork(y: number, m: number, d: number, h = 0, min = 0): Date {
+  const wanted = Date.UTC(y, m - 1, d, h, min);
+  let t = wanted;
+  // Twice: the first guess may fall on the other side of a clock change.
+  for (let i = 0; i < 2; i++) {
+    const c = clock(new Date(t));
+    t += wanted - Date.UTC(c.y, c.m - 1, c.d, c.h, c.min);
+  }
+  return new Date(t);
+}
+
+/** The same time of day, `n` days later. */
+export function addDays(at: Date, n: number): Date {
+  const c = clock(at);
+  return newYork(c.y, c.m, c.d + n, c.h, c.min);
+}
+/** Monday 00:00 of the week `at` is in. */
+export function weekStart(at: Date): Date {
+  const c = clock(at);
+  const weekday = new Date(Date.UTC(c.y, c.m - 1, c.d)).getUTCDay();
+  return newYork(c.y, c.m, c.d - ((weekday + 6) % 7));
+}
+export function sameDay(a: Date, b: Date): boolean {
+  const [x, y] = [clock(a), clock(b)];
+  return x.y === y.y && x.m === y.m && x.d === y.d;
+}
 
 /** The posting times of one day of the week that starts at `monday` (0 = Monday). */
 export function daySlots(monday: Date, day: number): Date[] {
-  const d = addDays(monday, day);
-  return [...TIMES, ...(day === EXTRA.day ? [EXTRA.time] : [])].map(([h, m]) => new Date(d.getFullYear(), d.getMonth(), d.getDate(), h, m));
+  const c = clock(monday);
+  return [...TIMES, ...(day === EXTRA.day ? [EXTRA.time] : [])].map(([h, m]) => newYork(c.y, c.m, c.d + day, h, m));
 }
 export const weekSlots = (monday: Date) => Array.from({ length: 7 }, (_, i) => daySlots(monday, i)).flat();
 
-/** A Date as an `<input type="datetime-local">` value, in local time. */
-export function localInput(d: Date): string {
+/** An instant as an `<input type="datetime-local">` value, and back, on New York's clock. */
+export function toInput(at: Date): string {
   const two = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}T${two(d.getHours())}:${two(d.getMinutes())}`;
+  const c = clock(at);
+  return `${c.y}-${two(c.m)}-${two(c.d)}T${two(c.h)}:${two(c.min)}`;
+}
+export function fromInput(value: string): Date {
+  const [y, m, d, h, min] = value.split(/\D/).map(Number);
+  return newYork(y!, m!, d!, h, min);
 }
 
 export type Placed = { id: string; kind: SubstackPostKind; theme: string; at: Date };
