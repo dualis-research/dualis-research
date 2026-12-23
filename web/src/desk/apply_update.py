@@ -1,7 +1,7 @@
 """Puts new results into a copy of an Excel model, touching nothing but the cells listed (Thierry's edits stay his).
 
   apply_update.py ORIGINAL CHANGES.json OUT --date YYYY-MM-DD
-  apply_update.py --values ORIGINAL OUT        (the model recalculated, to read its values; not a file to keep)
+  apply_update.py --values ORIGINAL OUT        (the model with every value filled in, to read it; not a file to keep)
 
 The workbook is never loaded and saved again by a library (openpyxl drops formatting, charts and links): only the XML of
 the listed cells changes, every other part of the file is copied byte for byte, and formulas get their recalculated
@@ -75,6 +75,40 @@ def addin_cells(root):
     return [c for c, f in fs if (f.text and ADDIN.search(f.text)) or (f.get("t") == "shared" and f.get("si") in shared)]
 
 
+XLOOKUP = re.compile(r"(?:_xlfn\.)?XLOOKUP\(", re.I)
+
+
+def without_xlookup(f):
+    """XLOOKUP as INDEX / MATCH, the same answer: the server's LibreOffice does not know it and gave #NAME?."""
+    at = 0
+    while m := XLOOKUP.search(f, at):
+        args, depth, quote, start, end = [], 0, None, m.end(), None
+        for i in range(m.end(), len(f)):
+            ch = f[i]
+            if quote:
+                quote = None if ch == quote else quote
+            elif ch in "\"'":
+                quote = ch
+            elif ch in "({":
+                depth += 1
+            elif ch in ")}" and depth:
+                depth -= 1
+            elif ch in ",)" and not depth:
+                args.append(f[start:i])
+                start = i + 1
+                if ch == ")":
+                    end = i + 1
+                    break
+        if end is None or len(args) not in (3, 4) or not all(a.strip() for a in args):
+            at = m.end()  # another way to match: left as it is
+            continue
+        new = f"INDEX({args[2]},MATCH({args[0]},{args[1]},0))"
+        if len(args) == 4:
+            new = f"_xlfn.IFNA({new},{args[3]})"
+        f, at = f[:m.start()] + new + f[end:], m.start()
+    return f
+
+
 def for_calc(files, parts):
     """A copy to recalculate: add-in cells hold their last value as a constant, every other formula loses its stored
     value (LibreOffice trusts stored values of an Excel file, and would hand back the old results)."""
@@ -86,7 +120,9 @@ def for_calc(files, parts):
         for c in addin_cells(root):
             c.remove(c.find(q("f")))
         for c in root.iter(q("c")):
-            if c.find(q("f")) is not None:
+            if (f := c.find(q("f"))) is not None:
+                if f.text:
+                    f.text = without_xlookup(f.text)
                 v = c.find(q("v"))
                 if v is not None:
                     c.remove(v)
@@ -120,14 +156,28 @@ def opened(original):
     return raw, order, files, wb_part, wb, rel_path, wb_rels, by_id, parts
 
 
+def stored(c):
+    """A formula cell whose value the file holds; an empty text is one, an empty number is not."""
+    v = c.find(q("v"))
+    return v is not None and (bool(v.text) or c.get("t") == "str")
+
+
 def values(original, out):
+    """What Excel last showed is the truth: LibreOffice only fills the formulas the file holds no value for."""
     _, order, files, *_, parts = opened(original)
-    with tempfile.TemporaryDirectory() as t:
-        src = Path(t) / f"values{Path(original).suffix}"
-        write(src, for_calc(files, parts.values()), order)
-        (Path(t) / "o").mkdir()
-        recalc(src, Path(t) / "o")
-        Path(out).write_bytes((Path(t) / "o" / "values.xlsx").read_bytes())
+    roots = {n: xml(files[p]) for n, p in parts.items()}
+    blank = {n: [c for c in r.iter(q("c")) if c.find(q("f")) is not None and not stored(c)] for n, r in roots.items() if r.tag == q("worksheet")}
+    if any(blank.values()):
+        with tempfile.TemporaryDirectory() as t:
+            src = Path(t) / f"values{Path(original).suffix}"
+            write(src, for_calc(files, parts.values()), order)
+            (Path(t) / "o").mkdir()
+            book = recalc(src, Path(t) / "o")
+        for name, cells in blank.items():
+            for c in cells:
+                set_cache(c, book[name][c.get("r")].value, book.epoch)
+            files[parts[name]] = dump(roots[name])
+    write(out, files, order)
 
 
 def is_error(v):

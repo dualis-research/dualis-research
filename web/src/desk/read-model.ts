@@ -17,7 +17,7 @@ export async function writePrice(db: Db, symbol: string, dir: string): Promise<v
 }
 
 export const APPLY = fileURLToPath(new URL("./apply_update.py", import.meta.url));
-/** The workbook recalculated, for its values: a file saved without them (LibreOffice, openpyxl) reads as blanks. */
+/** The workbook with its values: the ones Excel stored, and those a file was saved without (LibreOffice, openpyxl) worked out. */
 export const recalculate = (python: string, from: string, to: string) => promisify(execFile)(python, ["-I", APPLY, "--values", from, to], { timeout: 15 * 60_000 });
 
 /** Claude names the model; `out` is where its answer is logged. */

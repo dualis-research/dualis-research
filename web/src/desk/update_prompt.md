@@ -1,7 +1,7 @@
 {NAME} ({TICKER}) just published results. Put them into Thierry's existing Excel model, in the way he laid it out. Working folder {OUT}; write only inside it. Today is {DATE}. Python: {PYTHON} -I (openpyxl, pypdf).
 
 Read:
-- `{MODEL}`: his model, formulas and hand edits included. `{VALUES}`: the same file recalculated, for its values. READ them with openpyxl; never save a workbook yourself. FactSet cells (=FDS...) show their last value there; never replace one except in the period you turn into actuals.
+- `{MODEL}`: his model, formulas and hand edits included. `{VALUES}`: the same file with its values. READ them with openpyxl; never save a workbook yourself. FactSet cells (=FDS...) show their last value there; never replace one except in the period you turn into actuals.
 - {INPUTS}/price.md: today's share price, from the console.
 - {INPUTS}/: the results reports just saved, as text (.md, page by page) and as filed; {INPUTS}/filings.csv lists every filing with its link.
 - SEC filers (CIK {CIK10}, "none" = not one): https://data.sec.gov/api/xbrl/companyfacts/CIK{CIK10}.json (header "User-Agent: {SEC_UA}") once the 10-Q / 10-K is filed.
