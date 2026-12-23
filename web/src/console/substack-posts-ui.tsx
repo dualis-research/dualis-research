@@ -118,7 +118,43 @@ export function useAct() {
 const Picture = ({ post }: { post: SubstackPost }) =>
   post.picture ? (
   <VisualZoom src={`/api/substack-posts/${post.id}`} video={false} whole title={post.title} alt={post.title} downloadHref={`/api/substack-posts/${post.id}?download=1`} />
+  ) : post.pictureName ? (
+    <AddPicture post={post} />
   ) : null;
+
+/** A post brought in without its picture: pick it here, or drop every file at once on « Upload charts » (matched by name). */
+function AddPicture({ post }: { post: SubstackPost }) {
+  const input = useRef<HTMLInputElement>(null);
+  const { pending, error, act } = useAct();
+  const give = async (file: File): Promise<ActResult> => {
+    const body = new FormData();
+    body.set("file", file);
+    body.set("for", post.id);
+    const res = await fetch("/api/substack-posts", { method: "POST", body });
+    return res.ok ? { ok: true } : { ok: false, error: ((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? "Not uploaded, try again." };
+  };
+  return (
+    <div className="flex min-h-32 flex-col items-center justify-center gap-2 rounded-md border border-dashed border-kumo-line p-4 text-center">
+      <p className="m-0 text-sm break-all text-kumo-subtle">Waiting for {post.pictureName}.png</p>
+      <input
+        ref={input}
+        type="file"
+        accept="image/png,image/jpeg,image/webp"
+        aria-label={`Picture for ${post.title}`}
+        className="hidden"
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          e.target.value = "";
+          if (file) act(() => give(file));
+        }}
+      />
+      <Button variant="secondary" icon={UploadSimpleIcon} loading={pending} disabled={pending} onClick={() => input.current?.click()}>
+        Add picture
+      </Button>
+      <Problem text={error} />
+    </div>
+  );
+}
 
 /** The post's link, opened in a new tab. */
 export const PostLink = ({ href }: { href: string }) => (
@@ -274,7 +310,7 @@ export function NoteEditor({ post, approver }: { post: SubstackPost; approver: b
   const changed = edit !== null && edit.text.trim() !== post.note;
 
   return (
-    <article className={`${CARD} grid gap-5 ${post.picture ? "md:grid-cols-[minmax(0,360px)_minmax(0,1fr)]" : ""}`}>
+    <article className={`${CARD} grid gap-5 ${post.picture || post.pictureName ? "md:grid-cols-[minmax(0,360px)_minmax(0,1fr)]" : ""}`}>
       <Picture post={post} />
       <div className="flex min-w-0 flex-col gap-3">
         <div className="flex flex-col gap-0.5">
