@@ -27,3 +27,19 @@ export async function runOnce(db: Db, o: { allowed: boolean; kinds?: BuildKind[]
   await finishBuild(db, req.id, outcome);
   return outcome.status;
 }
+
+/** Long after this, the next poll goes on: the server stops a run after 8 hours (`dualis-desk.service`), a build takes up to 3. */
+const QUEUE_HOURS = 4;
+
+/** Every queued request one after the other, so the steps after results do not each wait for a poll. Stops when one goes back in the queue. */
+export async function runQueue(db: Db, o: Parameters<typeof runOnce>[1]): Promise<string> {
+  const end = Date.now() + QUEUE_HOURS * 3_600_000;
+  const done: string[] = [];
+  do {
+    const status = await runOnce(db, o);
+    if (status === "off" || (status === "idle" && done.length)) break;
+    done.push(status);
+    if (status === "idle" || status === "queued") break;
+  } while (Date.now() < end);
+  return done.join(", ") || "off";
+}

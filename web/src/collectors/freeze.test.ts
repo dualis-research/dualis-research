@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { allowedWhileFrozen, COMPUTE_FROZEN, EARNINGS_SAVES_ON, EARNINGS_TRIAL, documentsAllowed, documentTrial, earningsSavesAllowed, earningsTrial, MODEL_UPDATES_ON, modelUpdatesAllowed, refreshAllowed, DATA_REFRESH, WEBSITE_SYNC } from "./freeze";
+import { allowedWhileFrozen, COMPUTE_FROZEN, EARNINGS_SAVES_ON, documentsAllowed, documentTrial, earningsSavesAllowed, earningsTrial, MODEL_UPDATES_ON, modelUpdatesAllowed, refreshAllowed, refreshTrial, DATA_REFRESH, WEBSITE_SYNC } from "./freeze";
 import { dimensionsFor, withEarningsSaves } from "./registry";
 
 const run = (arg: string, frozen?: boolean) => allowedWhileFrozen(dimensionsFor(arg), frozen).map((d) => d.name);
@@ -59,8 +59,9 @@ describe("compute freeze (Thierry 2026-12-19; the website sync let through, Thie
     expect(modelUpdatesAllowed({ saves: true, updates: true })).toBe(true);
   });
 
-  it("no try is under way (Miraial was the last, Thierry 2026-12-23); one ends when a general switch turns on", () => {
-    expect([EARNINGS_TRIAL, earningsSavesAllowed(), modelUpdatesAllowed(), documentsAllowed(), refreshAllowed()]).toEqual([null, false, false, false, false]);
+  it("one try is under way (Water Oasis, the linked chain, Thierry 2026-12-23); it ends when a general switch turns on", () => {
+    expect([EARNINGS_SAVES_ON, MODEL_UPDATES_ON]).toEqual([false, false]);
+    expect([earningsTrial(), documentTrial(), refreshTrial()]).toEqual(["1161.HK", "1161.HK", "1161.HK"]);
     expect([earningsTrial({ trial: "MNRO" }), earningsSavesAllowed({ trial: "MNRO" }), modelUpdatesAllowed({ trial: "MNRO" })]).toEqual(["MNRO", true, true]);
     expect(earningsTrial({ saves: true, trial: "MNRO" })).toBeNull();
     expect([earningsSavesAllowed({ trial: null }), modelUpdatesAllowed({ trial: null })]).toEqual([false, false]);

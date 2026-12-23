@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { onedrive } from "@/collectors/dimensions/onedrive";
 import { onedriveFilings } from "@/collectors/dimensions/onedrive-filings";
 import { type AfterResults, earningsSavesFor, isResultsText, promoteEarningsSaves, queueAfterResults } from "@/collectors/dimensions/earnings-saves";
+import { TRIAL_SINCE } from "@/collectors/freeze";
 import { runDimension } from "@/collectors/runner";
 import type { SourceContext } from "@/collectors/types";
 import { buildRequests } from "@/db/schema/builds";
@@ -459,6 +460,17 @@ describe("earnings-saves dimension (Thierry 2026-12-22)", () => {
     expect(await queueAfterResults(db, after)).toEqual(["CNRD update", "MNRO results"]);
     await db.update(buildRequests).set({ status: "failed" });
     expect(await queueAfterResults(db, after)).toEqual([]);
+  });
+
+  it("a new try on a company tried before runs the whole chain once more, on the report already saved", async () => {
+    await add("MNRO", 1, "10-Q", "Quarterly report", 5);
+    await run();
+    await db.insert(buildRequests).values((["update", "results", "refresh"] as const).map((kind) => ({ symbol: "MNRO", kind, status: "done" as const, requestedBy: "earnings-saves", requestedAt: new Date(TRIAL_SINCE.getTime() - 60_000) })));
+    await db.update(onedriveFiles).set({ firstSeenAt: new Date(TRIAL_SINCE.getTime() - 3_600_000) });
+    const chain = { update: "MNRO", results: "MNRO", refresh: "MNRO" };
+    expect(await queueAfterResults(db, chain)).toEqual(["MNRO update", "MNRO results", "MNRO refresh"]);
+    await db.update(buildRequests).set({ status: "done" });
+    expect(await queueAfterResults(db, chain)).toEqual([]);
   });
 });
 

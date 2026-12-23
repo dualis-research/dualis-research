@@ -4,7 +4,7 @@ import { onedriveFiles } from "@/db/schema/onedrive";
 import { filings } from "@/db/schema/silver";
 import type { Db } from "@/db/types";
 import { latestBuild, requestAfterResults, RESULTS_KINDS } from "@/desk/requests";
-import { documentsAllowed, documentTrial, EARNINGS_TRIAL_DAYS, earningsTrial, modelUpdatesAllowed, refreshAllowed, refreshTrial } from "../../freeze";
+import { documentsAllowed, documentTrial, EARNINGS_TRIAL_DAYS, earningsTrial, modelUpdatesAllowed, refreshAllowed, refreshTrial, TRIAL_SINCE } from "../../freeze";
 import { SEC_HEADERS } from "../../markets";
 import type { Dimension, PromoteResult, Source, SourceContext } from "../../types";
 import { documentKind, pressRelease, secIndexUrl } from "../filing-documents/sources";
@@ -67,8 +67,8 @@ const earningsWrite = (trial: string | null): Source => ({
   fetch: (symbol, ctx) => writeBack(symbol, ctx, { since: since(trial), accept: (f) => isEarningsReport(f) || is6K(f), get }),
 });
 
-/** The try is over once its one update was asked, whatever came of it. */
-const tried = async (db: Db, trial: string, kind: (typeof RESULTS_KINDS)[number] = "update") => (await latestBuild(db, trial, kind)) !== null;
+/** The try is over once its one request was asked since he named it, whatever came of it. */
+const tried = async (db: Db, trial: string, kind: (typeof RESULTS_KINDS)[number] = "update") => ((await latestBuild(db, trial, kind))?.requestedAt ?? 0) >= TRIAL_SINCE;
 
 /** Followed tickers with a results report not in his OneDrive yet. */
 async function waiting(db: Db, trial: string | null): Promise<string[]> {
@@ -107,7 +107,8 @@ export async function queueAfterResults(db: Db, after: AfterResults = afterResul
     if (trial === "off" || (trial && (await tried(db, trial, kind)))) continue;
     const reports = all.filter((f) => (!trial || f.symbol === trial) && f.filedAt >= since(trial));
     for (const symbol of new Set(reports.map((f) => f.symbol))) {
-      const last = await latestBuild(db, symbol, kind);
+      // A try reads the reports already saved: what came of an earlier one never holds it back.
+      const last = trial ? null : await latestBuild(db, symbol, kind);
       if (last && !reports.some((f) => f.symbol === symbol && f.savedAt > last.requestedAt)) continue;
       const written = last && !["failed", "skipped"].includes(last.status);
       if (kind !== "update" && written && Date.now() - last.requestedAt.getTime() < ONE_DOCUMENT_DAYS * 86_400_000) continue;

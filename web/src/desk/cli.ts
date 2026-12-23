@@ -1,3 +1,4 @@
+import { queueAfterResults } from "@/collectors/dimensions/earnings-saves";
 import { connectedRoot } from "@/collectors/dimensions/onedrive/shared";
 import { buildsAllowed, documentsAllowed, modelUpdatesAllowed, refreshAllowed } from "@/collectors/freeze";
 import { connectNode } from "@/db/node";
@@ -7,13 +8,14 @@ import { buildRequest, deskEnv } from "./build";
 import { saveBuild } from "./onedrive";
 import { refreshRequest } from "./refresh";
 import { resultsRequest } from "./results";
-import { runOnce } from "./runner";
+import { runQueue } from "./runner";
 import { updateRequest } from "./update";
 import type { BuildKind } from "@/db/schema/builds";
 
 /**
  * pnpm desk: one poll of the « Build model & IC report » and after-results (model update, « Latest update » document, IC report refresh) queue (server timer `dualis-desk.timer`, every 10 minutes;
- * one build at a time, the timer's lock skips a poll while one runs). Does nothing while builds are off (freeze.ts).
+ * one build at a time, the timer's lock skips a poll while one runs). It queues itself what a saved report calls for
+ * (Thierry 2026-12-23: « why do you always wait for server? »), never waiting for the next news check, every 6 hours. Does nothing while builds are off (freeze.ts).
  */
 async function main() {
   const kinds: BuildKind[] = [...(buildsAllowed() ? (["build"] as const) : []), ...(modelUpdatesAllowed() ? (["update"] as const) : []), ...(documentsAllowed() ? (["results"] as const) : []), ...(refreshAllowed() ? (["refresh"] as const) : [])];
@@ -24,7 +26,9 @@ async function main() {
   const env = deskEnv(process.env);
   const { db, close } = connectNode();
   try {
-    const status = await runOnce(db, {
+    const queued = await queueAfterResults(db);
+    if (queued.length) console.log(`[desk] queued: ${queued.join(", ")}`);
+    const status = await runQueue(db, {
       allowed: true,
       kinds,
       build: async (req) => {

@@ -53,18 +53,21 @@ export function buildsAllowed(o: { enabled?: boolean; frozen?: boolean; allowedW
  * ever: `earnings-saves`). Null = no try. Water Oasis (2026-12-22): saved, its model already held the results. Quantum
  * (Thierry 2026-12-23: « Try once on Quantum (QMCO) »): its November results, put in his model. Miraial (Thierry
  * 2026-12-23: « One more company », « miraial »): report saved, model updated, document written, once. All
- * three are used up: null until he names another.
+ * three are used up. Then the three reports linked by one model, the whole chain ONCE on Water Oasis (Thierry
+ * 2026-12-23, « Water Oasis, once »): `TRIAL_SINCE` = when he said so, what a ticker tried before starts over from.
  */
 export const EARNINGS_SAVES_ON = false;
 export const MODEL_UPDATES_ON = false;
-export const EARNINGS_TRIAL: string | null = null;
+export const EARNINGS_TRIAL: string | null = "1161.HK";
+/** A request made before this belongs to an earlier try; one made after it uses this try up. */
+export const TRIAL_SINCE = new Date("2026-12-23T10:07:00Z");
 /** Reaches back to the last results of the company tried; the general saves read `EARNINGS_DAYS`. */
 export const EARNINGS_TRIAL_DAYS = 60;
 /**
  * The same, for the « Latest update » document written after results (`desk/results.ts`, Thierry 2026-12-23): it follows
  * `MODEL_UPDATES_ON`; before that, ONE document for ONE ticker (« try with water oasis », written 2026-12-23; then Miraial).
  */
-export const DOCUMENT_TRIAL: string | null = null;
+export const DOCUMENT_TRIAL: string | null = "1161.HK";
 export const EARNINGS_SAVES = "earnings-saves";
 type EarningsSwitches = { saves?: boolean; updates?: boolean; trial?: string | null };
 const earningsSwitches = ({ saves = EARNINGS_SAVES_ON, updates = MODEL_UPDATES_ON, trial = EARNINGS_TRIAL }: EarningsSwitches) => ({ saves, updates, trial });
@@ -87,8 +90,8 @@ export function documentsAllowed({ document = DOCUMENT_TRIAL, ...o }: EarningsSw
   return modelUpdatesAllowed({ ...o, trial: document });
 }
 
-/** The IC report refreshed after them (`desk/refresh.ts`, Thierry 2026-12-23): the same switch, its own one try, none yet. */
-export const REFRESH_TRIAL: string | null = null;
+/** The IC report refreshed after them (`desk/refresh.ts`, Thierry 2026-12-23): the same switch, its own one try. */
+export const REFRESH_TRIAL: string | null = "1161.HK";
 export const refreshAllowed = (o: EarningsSwitches = {}) => modelUpdatesAllowed({ trial: REFRESH_TRIAL, ...o });
 export const refreshTrial = (o: EarningsSwitches = {}) => earningsTrial({ trial: REFRESH_TRIAL, ...o });
 
