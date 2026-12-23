@@ -5,7 +5,7 @@ import { EARNINGS_DAYS } from "@/collectors/dimensions/earnings-saves";
 import { DOCUMENT_SOURCES, type DocumentPayload, documentKind, subjectOf } from "@/collectors/dimensions/filing-documents/sources";
 import { connectedRoot } from "@/collectors/dimensions/onedrive/shared";
 import { findCompanyFolder } from "@/collectors/dimensions/onedrive-filings";
-import { EARNINGS_TRIAL_DAYS, earningsTrial } from "@/collectors/freeze";
+import { documentTrial, EARNINGS_TRIAL_DAYS, earningsTrial } from "@/collectors/freeze";
 import { SEC_HEADERS } from "@/collectors/markets";
 import type { SourceContext } from "@/collectors/types";
 import type { BuildRequest } from "@/db/schema/builds";
@@ -32,7 +32,7 @@ const NEEDS_REVIEW = "(needs review)";
 const MAX_DEPTH = 4;
 
 export type ModelFile = DriveItem & { path: string; parentId: string };
-type UpdateDrive = DriveLike & { bytes(id: string): Promise<Uint8Array> };
+export type UpdateDrive = DriveLike & { bytes(id: string): Promise<Uint8Array> };
 
 /** The workbooks that could be the model. Left out: archives, Excel lock files, our copies that failed their check. */
 export const modelCandidates = (files: ModelFile[]): ModelFile[] =>
@@ -81,9 +81,9 @@ async function listFiles(drive: UpdateDrive, folderId: string): Promise<ModelFil
 }
 
 /** The saved reports, as filed and as text; every filing's link. Read from the registries: the document store is frozen. */
-async function exportReports(db: Db, drive: UpdateDrive, symbol: string, dir: string): Promise<number> {
+export async function exportReports(db: Db, drive: UpdateDrive, symbol: string, dir: string): Promise<number> {
   await mkdir(dir, { recursive: true });
-  const days = symbol === earningsTrial() ? EARNINGS_TRIAL_DAYS : 2 * EARNINGS_DAYS;
+  const days = [earningsTrial(), documentTrial()].includes(symbol) ? EARNINGS_TRIAL_DAYS : 2 * EARNINGS_DAYS;
   const saved = await db
     .select({ filing: filings, itemId: onedriveFiles.itemId, name: onedriveFiles.name })
     .from(onedriveFiles)

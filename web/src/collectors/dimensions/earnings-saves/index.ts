@@ -1,11 +1,10 @@
-import { and, eq, gte, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, eq, gte, isNotNull, isNull } from "drizzle-orm";
 import type { BronzeFetch } from "@/db/schema/bronze";
-import { buildRequests } from "@/db/schema/builds";
 import { onedriveFiles } from "@/db/schema/onedrive";
 import { filings } from "@/db/schema/silver";
 import type { Db } from "@/db/types";
-import { latestBuild, requestModelUpdate } from "@/desk/requests";
-import { EARNINGS_TRIAL_DAYS, earningsTrial, modelUpdatesAllowed } from "../../freeze";
+import { latestBuild, requestAfterResults, RESULTS_KINDS } from "@/desk/requests";
+import { documentsAllowed, documentTrial, EARNINGS_TRIAL_DAYS, earningsTrial, modelUpdatesAllowed } from "../../freeze";
 import { SEC_HEADERS } from "../../markets";
 import type { Dimension, PromoteResult, Source, SourceContext } from "../../types";
 import { documentKind, pressRelease, secIndexUrl } from "../filing-documents/sources";
@@ -20,8 +19,10 @@ import { activeSymbols } from "../watchlist";
  * (Dualis) » folder: the results press release (SEC 8-K item 2.02 = its exhibit 99.1, a foreign filer's 6-K that carries
  * results, HKEX results announcements) and the periodic reports (`isCoreFiling`). Runs with the watchlist emails' filing
  * scan (registry `withEarningsSaves`), no Claude call; nothing new = no call to his drive. Each saved report then queues
- * ONE model update for the desk runner, once `MODEL_UPDATES_ON` (freeze.ts). During the one try (`earningsTrial`): that
- * ticker only, its reports of the last `EARNINGS_TRIAL_DAYS` days, and nothing more once its one update has been asked.
+ * ONE model update and, once per results season, ONE « Latest update » document for the desk runner, once
+ * `MODEL_UPDATES_ON` (freeze.ts). During the one try (`earningsTrial`): that ticker only, its reports of the last
+ * `EARNINGS_TRIAL_DAYS` days, and nothing more once its one update has been asked. The document has its own one try
+ * (`documentTrial`), on a report already saved.
  */
 export const EARNINGS_SOURCE = "earnings-write";
 /** Also the days a failed save is tried again. No 10-year backlog: that is `onedrive-filings`. */
@@ -67,7 +68,7 @@ const earningsWrite = (trial: string | null): Source => ({
 });
 
 /** The try is over once its one update was asked, whatever came of it. */
-const tried = async (db: Db, trial: string) => (await latestBuild(db, trial, "update")) !== null;
+const tried = async (db: Db, trial: string, kind: (typeof RESULTS_KINDS)[number] = "update") => (await latestBuild(db, trial, kind)) !== null;
 
 /** Followed tickers with a results report not in his OneDrive yet. */
 async function waiting(db: Db, trial: string | null): Promise<string[]> {
@@ -81,45 +82,54 @@ async function waiting(db: Db, trial: string | null): Promise<string[]> {
   return (await activeSymbols(db)).filter((s) => due.has(s) && (!trial || s === trial));
 }
 
+/** Per kind: null = every followed ticker, a ticker = its one try, "off" = nothing. */
+export type AfterResults = Record<(typeof RESULTS_KINDS)[number], string | null | "off">;
+const afterResults = (): AfterResults => ({ update: modelUpdatesAllowed() ? earningsTrial() : "off", results: documentsAllowed() ? documentTrial() : "off" });
+
+/** The announcement and the full report of one period come within weeks: one document for both, never two. */
+export const ONE_DOCUMENT_DAYS = 45;
+
 /**
- * One model update per ticker whose newest saved report came after its last update request. Read from what is stored,
- * not from this run: a report saved while an update was building is picked up by the next run.
+ * Per kind, one request per ticker whose newest saved report came after its last request of that kind. Read from what
+ * is stored, not from this run: a report saved while an update was building is picked up by the next run.
  */
-export async function queueModelUpdates(db: Db, trial = earningsTrial()): Promise<string[]> {
-  if (trial && (await tried(db, trial))) return [];
+export async function queueAfterResults(db: Db, after: AfterResults = afterResults()): Promise<string[]> {
   const saved = await db
-    .select({ symbol: filings.symbol, registry: filings.registry, form: filings.form, title: filings.title, savedAt: onedriveFiles.firstSeenAt })
+    .select({ symbol: filings.symbol, registry: filings.registry, form: filings.form, title: filings.title, filedAt: filings.filedAt, savedAt: onedriveFiles.firstSeenAt })
     .from(onedriveFiles)
     .innerJoin(filings, eq(onedriveFiles.filingId, filings.id))
-    .where(gte(filings.filedAt, since(trial)));
-  const requested = await db
-    .select({ symbol: buildRequests.symbol, at: sql<string>`max(${buildRequests.requestedAt})` })
-    .from(buildRequests)
-    .where(eq(buildRequests.kind, "update"))
-    .groupBy(buildRequests.symbol);
-  const last = new Map(requested.map((r) => [r.symbol, new Date(r.at).getTime()]));
+    .where(gte(filings.filedAt, new Date(Date.now() - EARNINGS_TRIAL_DAYS * 86_400_000)));
   const active = new Set(await activeSymbols(db));
-  const due = new Set(saved.filter((f) => (!trial || f.symbol === trial) && active.has(f.symbol) && (isEarningsReport(f) || is6K(f)) && f.savedAt.getTime() > (last.get(f.symbol) ?? 0)).map((f) => f.symbol));
+  const all = saved.filter((f) => active.has(f.symbol) && (isEarningsReport(f) || is6K(f)));
   const queued: string[] = [];
-  for (const symbol of due) if ((await requestModelUpdate(db, symbol)).created) queued.push(symbol);
+  for (const kind of RESULTS_KINDS) {
+    const trial = after[kind];
+    if (trial === "off" || (trial && (await tried(db, trial, kind)))) continue;
+    const reports = all.filter((f) => (!trial || f.symbol === trial) && f.filedAt >= since(trial));
+    for (const symbol of new Set(reports.map((f) => f.symbol))) {
+      const last = await latestBuild(db, symbol, kind);
+      if (last && !reports.some((f) => f.symbol === symbol && f.savedAt > last.requestedAt)) continue;
+      const written = last && !["failed", "skipped"].includes(last.status);
+      if (kind === "results" && written && Date.now() - last.requestedAt.getTime() < ONE_DOCUMENT_DAYS * 86_400_000) continue;
+      if ((await requestAfterResults(db, symbol, kind)).created) queued.push(`${symbol} ${kind}`);
+    }
+  }
   return queued;
 }
 
-export async function promoteEarningsSaves(db: Db, fetches: BronzeFetch[], updates = modelUpdatesAllowed(), trial = earningsTrial()): Promise<PromoteResult> {
+export async function promoteEarningsSaves(db: Db, fetches: BronzeFetch[], after = afterResults()): Promise<PromoteResult> {
   const mine = fetches.filter((f) => f.source === EARNINGS_SOURCE);
   const result = mine.length ? await promoteWrites(db, mine, EARNINGS_SOURCE) : { silverRowsBySource: {} };
-  if (updates) {
-    const queued = await queueModelUpdates(db, trial);
-    if (queued.length) console.log(`[earnings-saves] model updates queued: ${queued.join(", ")}`);
-  }
+  const queued = await queueAfterResults(db, after);
+  if (queued.length) console.log(`[earnings-saves] queued: ${queued.join(", ")}`);
   return result;
 }
 
-export const earningsSavesFor = (trial: string | null, updates: boolean): Dimension => ({
+export const earningsSavesFor = (trial: string | null, after?: AfterResults): Dimension => ({
   name: "earnings-saves",
-  description: "Saves each new results report of a followed company into its \"Filings (Dualis)\" folder in Thierry's OneDrive, then queues its model update.",
+  description: "Saves each new results report of a followed company into its \"Filings (Dualis)\" folder in Thierry's OneDrive, then queues its model update and its « Latest update » document.",
   sources: [earningsWrite(trial)],
   subjects: (db) => waiting(db, trial),
-  promote: (db, fetches) => promoteEarningsSaves(db, fetches, updates, trial),
+  promote: (db, fetches) => promoteEarningsSaves(db, fetches, after),
 });
-export const earningsSaves = earningsSavesFor(earningsTrial(), modelUpdatesAllowed());
+export const earningsSaves = earningsSavesFor(earningsTrial());

@@ -37,6 +37,14 @@ export async function uploadFresh(drive: DriveLike, parentId: string, name: stri
   throw new Error(`"${name}" and 8 numbered copies already exist in OneDrive; nothing saved`);
 }
 
+/** One Word document into the company folder's « Report », under a fresh name. */
+export async function saveReport(db: Db, drive: DriveLike, symbol: string, name: string, bytes: Uint8Array): Promise<DriveItem> {
+  const root = await connectedRoot(db);
+  if (!root) throw new Error("OneDrive is not connected (Settings > OneDrive: sign in and pick the research folder)");
+  const { item } = await drive.ensureFolder(await companyFolderId(db, drive, root.itemId, symbol), "Report");
+  return uploadFresh(drive, item.id, name, bytes, DOCX);
+}
+
 /**
  * Saves the model into the company folder's « Model » and the IC report into « Report » (each made when missing: older
  * folders use other names), under his research root. Never deletes or overwrites. Returns the web links.

@@ -1,0 +1,1 @@
+ALTER TABLE "app"."build_requests" ADD COLUMN "title" text;
