@@ -1,3 +1,4 @@
+import { decodeEntities } from "@/collectors/dimensions/filing-documents/text";
 import { suffixOf, tickerBase } from "@/collectors/markets";
 
 /** The only folder we write files into, one per company folder. */
@@ -133,7 +134,8 @@ export function safeName(s: string, max = 150): string {
 export function filingFileName(f: { filedAt: Date; form: string | null; title: string }, ext: string): string {
   const date = f.filedAt.toISOString().slice(0, 10);
   const form = f.form && !/^\d+$/.test(f.form) && !f.title.includes(f.form) ? `${f.form} ` : "";
-  return `${safeName(`${date} ${form}${f.title}`, 140)}.${ext}`;
+  // HKEX titles carry entities (« Statements&#x2f;ESG »).
+  return `${safeName(decodeEntities(`${date} ${form}${f.title}`), 140)}.${ext}`;
 }
 
 /** File extension from the answer's content type, else the URL. */

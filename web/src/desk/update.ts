@@ -5,6 +5,7 @@ import { EARNINGS_DAYS } from "@/collectors/dimensions/earnings-saves";
 import { DOCUMENT_SOURCES, type DocumentPayload, documentKind, subjectOf } from "@/collectors/dimensions/filing-documents/sources";
 import { connectedRoot } from "@/collectors/dimensions/onedrive/shared";
 import { findCompanyFolder } from "@/collectors/dimensions/onedrive-filings";
+import { EARNINGS_TRIAL_DAYS, earningsTrial } from "@/collectors/freeze";
 import { SEC_HEADERS } from "@/collectors/markets";
 import type { SourceContext } from "@/collectors/types";
 import type { BuildRequest } from "@/db/schema/builds";
@@ -82,11 +83,12 @@ async function listFiles(drive: UpdateDrive, folderId: string): Promise<ModelFil
 /** The saved reports, as filed and as text; every filing's link. Read from the registries: the document store is frozen. */
 async function exportReports(db: Db, drive: UpdateDrive, symbol: string, dir: string): Promise<number> {
   await mkdir(dir, { recursive: true });
+  const days = symbol === earningsTrial() ? EARNINGS_TRIAL_DAYS : 2 * EARNINGS_DAYS;
   const saved = await db
     .select({ filing: filings, itemId: onedriveFiles.itemId, name: onedriveFiles.name })
     .from(onedriveFiles)
     .innerJoin(filings, eq(onedriveFiles.filingId, filings.id))
-    .where(and(eq(filings.symbol, symbol), gte(filings.filedAt, new Date(Date.now() - 2 * EARNINGS_DAYS * 86_400_000))));
+    .where(and(eq(filings.symbol, symbol), gte(filings.filedAt, new Date(Date.now() - days * 86_400_000))));
   const ctx: SourceContext = { env: process.env, fetch, db };
   let read = 0;
   for (const s of saved) {
