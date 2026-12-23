@@ -24,12 +24,12 @@ import {
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import type { SubstackPostKind } from "@/db/schema/substack-posts";
-import { byHand, compose, toSend } from "@/substack-posts/compose";
+import { byHand, compose, substackStill, toSend } from "@/substack-posts/compose";
 import type { SubstackPost } from "@/substack-posts/posts";
 import { CopyButton } from "./content-ui";
 import { dateFormat } from "./format";
 import { addDays, backToBack, daySlots, KIND_LIST, KINDS, fromInput, type Placed, sameDay, shuffleWeek, toInput, weekStart, ZONE } from "./substack-calendar";
-import { markPostedAction, placeAction, sendAction, syncAction, unscheduleAction } from "./substack-posts-actions";
+import { confirmMovedAction, markPostedAction, placeAction, sendAction, syncAction, unscheduleAction } from "./substack-posts-actions";
 import { PostLink, Problem, useAct } from "./substack-posts-ui";
 
 const KIND_ICON: Record<SubstackPostKind, Icon> = {
@@ -50,6 +50,8 @@ type State = { label: string; icon: Icon; tone: string };
 /** Where a post stands on Substack, in two or three words. */
 function stateOf(p: SubstackPost, now: Date): State {
   if (p.status === "posted") return { label: "Posted", icon: CheckCircleIcon, tone: "text-kumo-success" };
+  const still = substackStill(p);
+  if (still) return { label: `Substack: ${dayMonth(still)}, ${time(still)}`, icon: WarningIcon, tone: "text-kumo-warning" };
   if (p.onSubstack) return { label: "On Substack", icon: CheckCircleIcon, tone: "text-kumo-success" };
   if (byHand(p.kind)) return { label: "Post by hand", icon: HandIcon, tone: "text-kumo-subtle" };
   const todo = toSend(p, now);
@@ -61,8 +63,11 @@ function stateOf(p: SubstackPost, now: Date): State {
   return { label: "Not sent yet", icon: ClockIcon, tone: "text-kumo-subtle" };
 }
 
-/** May still be moved: approved, not scheduled in Substack itself, and not out through Buffer. */
-const movable = (p: SubstackPost, now: Date) => p.status === "scheduled" && !p.onSubstack && (!p.bufferFor || p.bufferFor > now);
+/** May still be moved: approved and not out yet. */
+const movable = (p: SubstackPost, now: Date) => {
+  const out = p.bufferFor ?? (p.onSubstack ? p.scheduledFor : null);
+  return p.status === "scheduled" && (!out || out > now);
+};
 
 /** The post as its reader gets it. */
 function Preview({ post }: { post: SubstackPost }) {
@@ -163,6 +168,7 @@ function PostDialog({ post, now, connected, place, onClose }: { post: SubstackPo
   const [when, setWhen] = useState(post.scheduledFor ? toInput(post.scheduledFor) : "");
   const s = stateOf(post, now);
   const can = movable(post, now);
+  const still = substackStill(post);
   const move = (at: Date | null) => {
     place([{ id: post.id, at }]);
     onClose();
@@ -193,7 +199,11 @@ function PostDialog({ post, now, connected, place, onClose }: { post: SubstackPo
             )}
           </div>
         )}
-        {post.onSubstack && post.status === "scheduled" && <p className="m-0 text-sm text-kumo-subtle">Scheduled in Substack itself: move it there.</p>}
+        {still && (
+          <p className="m-0 text-sm text-kumo-warning">
+            Substack still posts it on {dayMonth(still)} at {time(still)}, New York time. {post.scheduledFor ? "Change the time in Substack too." : "Remove it in Substack too."}
+          </p>
+        )}
         <div className="flex flex-wrap gap-2">
           <CopyButton text={compose(post).text} label="Copy text" />
           {post.link && (
@@ -201,9 +211,14 @@ function PostDialog({ post, now, connected, place, onClose }: { post: SubstackPo
               Open link
             </Button>
           )}
-          {can && !post.bufferId && (
+          {can && !post.bufferId && !post.onSubstack && (
             <Button variant="secondary" disabled={pending} onClick={() => act(() => markPostedAction(post.id, post.version), onClose)}>
               Mark as posted
+            </Button>
+          )}
+          {can && still && post.scheduledFor && (
+            <Button variant="secondary" disabled={pending} onClick={() => act(() => confirmMovedAction(post.id, post.version), onClose)}>
+              I changed it in Substack
             </Button>
           )}
           {post.onSubstack && post.status === "scheduled" && (
@@ -211,7 +226,7 @@ function PostDialog({ post, now, connected, place, onClose }: { post: SubstackPo
               I removed it from Substack
             </Button>
           )}
-          {can && (
+          {can && !post.onSubstack && (
             <Button variant="ghost" disabled={pending || (Boolean(post.bufferId) && !connected)} onClick={() => act(() => unscheduleAction(post.id, post.version), onClose)}>
               Back to writing
             </Button>
@@ -275,10 +290,12 @@ function Calendar({ posts: saved, approver, connected, now }: { posts: SubstackP
     if (!p || p.id === onto?.id || busy) return;
     const back = p.scheduledFor && p.scheduledFor > now ? p.scheduledFor : null;
     place([{ id, at }, ...(onto ? [{ id: onto.id, at: back }] : [])]);
+    // Substack keeps its own time for this one: say so at once.
+    if (p.onSubstack) setOpenId(p.id);
   };
 
   const shuffle = () => {
-    const mine = inWeek.filter((p) => movable(p, now) && p.scheduledFor! > now);
+    const mine = inWeek.filter((p) => movable(p, now) && !p.onSubstack && p.scheduledFor! > now);
     const others = posts.filter((p) => p.scheduledFor && !inWeek.includes(p)).flatMap(placed).sort((a, b) => a.at.getTime() - b.at.getTime());
     const before = others.filter((p) => p.at < monday).at(-1);
     const after = others.find((p) => p.at >= end);

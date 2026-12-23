@@ -34,7 +34,7 @@ export const substackPosts = app.table(
     status: text("status").$type<SubstackPostStatus>().notNull().default("draft"),
     /** The picture file a post brought in without its picture waits for (« capex » = capex.png): an upload of that name lands on it. */
     pictureName: text("picture_name").unique(),
-    /** Scheduled in Substack's own composer, not from here: shown on the calendar, never sent, moved or shuffled. */
+    /** Scheduled in Substack's own composer, not from here: shown on the calendar, never sent or shuffled. Moved here, `bufferFor` keeps the time Substack still holds until someone changes it there too. */
     onSubstack: boolean("on_substack").notNull().default(false),
     note: text("note").notNull().default(""),
     /** Goes up on every change of the note or the status: an act made on an older version is refused, never applied over someone else's. */

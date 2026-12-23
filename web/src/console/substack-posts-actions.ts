@@ -5,7 +5,7 @@ import { withWriteDb } from "@/db/write";
 import type { Db } from "@/db/types";
 import { type BufferOptions, sendPost, type SendResult, syncPosted, takeBack } from "@/substack-posts/buffer";
 import { currentPerson } from "@/substack-posts/person";
-import { type ActResult, approvePost, judgePost, markOut, markPosted, type Person, placePosts, type PostDetails, saveDetails, saveNote } from "@/substack-posts/posts";
+import { type ActResult, approvePost, confirmMoved, judgePost, markOut, markPosted, type Person, placePosts, type PostDetails, saveDetails, saveNote } from "@/substack-posts/posts";
 
 /** The acts of the « Substack posts » page (Thierry 2026-12-23). Signed-in users only; the approver's acts are checked in `posts.ts`. */
 async function run(fn: (db: Db, person: Person) => Promise<ActResult>): Promise<ActResult> {
@@ -58,6 +58,10 @@ export async function syncAction(): Promise<boolean> {
 
 export async function unscheduleAction(id: string, version: number): Promise<ActResult> {
   return run((db, p) => takeBack(db, p, id, version, buffer()));
+}
+
+export async function confirmMovedAction(id: string, version: number): Promise<ActResult> {
+  return run((db, p) => confirmMoved(db, p, id, version));
 }
 
 export async function markPostedAction(id: string, version: number): Promise<ActResult> {

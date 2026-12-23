@@ -24,6 +24,10 @@ export function missing(p: Composed): string | null {
 
 type Sendable = { kind: SubstackPostKind; status: string; scheduledFor: Date | null; bufferId: string | null; bufferFor: Date | null; onSubstack: boolean };
 
+/** The time Substack's own scheduler still holds when the calendar moved a post Claude cannot move there, or null when both agree. */
+export const substackStill = (p: Pick<Sendable, "onSubstack" | "bufferFor" | "scheduledFor">): Date | null =>
+  p.onSubstack && p.bufferFor && p.bufferFor.getTime() !== p.scheduledFor?.getTime() ? p.bufferFor : null;
+
 /** What the button has to do for this post: put it on Substack, move it there, take it off, or nothing. */
 export function toSend(p: Sendable, now: Date): "create" | "move" | "remove" | null {
   if (p.status !== "scheduled" || p.onSubstack || byHand(p.kind)) return null;

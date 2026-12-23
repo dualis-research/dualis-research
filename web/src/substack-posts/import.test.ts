@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, expect, it } from "vitest";
 import type { Db } from "@/db/types";
 import { testDb } from "@/test/db";
-import { toSend } from "./compose";
+import { substackStill, toSend } from "./compose";
 import { type ImportedPost, importPosts } from "./import";
-import { approvePost, givePicture, judgePost, listPosts, markOut, type Person, placePosts, unschedulePost } from "./posts";
+import { approvePost, confirmMoved, givePicture, judgePost, listPosts, markOut, type Person, placePosts, unschedulePost } from "./posts";
 
 let db: Db;
 let close: () => Promise<void>;
@@ -33,16 +33,44 @@ it("puts an uploaded picture on the post that waits for that file, once", async 
   expect(await approvePost(db, thierry, p!.id, 2, "Text.")).toEqual({ ok: true });
 });
 
-it("never sends or moves a post Substack already holds, and marks it posted once its time has passed", async () => {
+it("never sends a post Substack already holds, and marks it posted once its time has passed", async () => {
   const at = new Date(Date.now() + 3_600_000);
   await importPosts(db, [{ ...base, status: "on-substack", at: at.toISOString(), file: PNG }]);
   const [p] = await all();
   expect(p).toMatchObject({ status: "scheduled", scheduledFor: at, onSubstack: true });
   expect(toSend(p!, new Date())).toBeNull();
-  expect((await placePosts(db, thierry, [{ id: p!.id, version: 1, at: null }])).ok).toBe(false);
   expect(await markOut(db)).toBe(0);
   expect(await markOut(db, new Date(at.getTime() + 1))).toBe(1);
   expect((await all())[0]).toMatchObject({ status: "posted", scheduledFor: at });
+});
+
+it("moves a post Substack holds on the calendar only, and keeps the time it really goes out", async () => {
+  const at = new Date(Date.now() + 3_600_000);
+  const later = new Date(at.getTime() + 3_600_000);
+  await importPosts(db, [{ ...base, status: "on-substack", at: at.toISOString(), file: PNG }]);
+  const { id } = (await all())[0]!;
+  expect(await placePosts(db, thierry, [{ id, version: 1, at: later }])).toEqual({ ok: true });
+  let [p] = await all();
+  expect([p!.scheduledFor, substackStill(p!), toSend(p!, new Date())]).toEqual([later, at, null]);
+  // Moved again: still the time Substack holds. Back at that time: both agree.
+  await placePosts(db, thierry, [{ id, version: 2, at: null }]);
+  expect(substackStill((await all())[0]!)).toEqual(at);
+  await placePosts(db, thierry, [{ id, version: 3, at }]);
+  expect(substackStill((await all())[0]!)).toBeNull();
+  await placePosts(db, thierry, [{ id, version: 4, at: later }]);
+  expect(await confirmMoved(db, thierry, id, 5)).toEqual({ ok: true });
+  [p] = await all();
+  expect([p!.scheduledFor, substackStill(p!)]).toEqual([later, null]);
+  expect(await markOut(db, new Date(at.getTime() + 1))).toBe(0);
+  await placePosts(db, thierry, [{ id, version: 6, at }]);
+  expect(await markOut(db, new Date(later.getTime() + 1))).toBe(1);
+  expect((await all())[0]).toMatchObject({ status: "posted", scheduledFor: later });
+});
+
+it("a post Substack already sent no longer moves", async () => {
+  await importPosts(db, [{ ...base, status: "on-substack", at: new Date(Date.now() - 1000).toISOString(), file: PNG }]);
+  const [p] = await all();
+  expect((await placePosts(db, thierry, [{ id: p!.id, version: 1, at: new Date(Date.now() + 3_600_000) }])).ok).toBe(false);
 });
 
 it("a post removed from Substack by hand is written and approved again like any other", async () => {
