@@ -5,7 +5,7 @@ import { onedriveFiles } from "@/db/schema/onedrive";
 import { filings } from "@/db/schema/silver";
 import type { Db } from "@/db/types";
 import { latestBuild, requestModelUpdate } from "@/desk/requests";
-import { earningsTrial, modelUpdatesAllowed } from "../../freeze";
+import { EARNINGS_TRIAL_DAYS, earningsTrial, modelUpdatesAllowed } from "../../freeze";
 import { SEC_HEADERS } from "../../markets";
 import type { Dimension, PromoteResult, Source, SourceContext } from "../../types";
 import { documentKind, pressRelease, secIndexUrl } from "../filing-documents/sources";
@@ -21,12 +21,12 @@ import { activeSymbols } from "../watchlist";
  * results, HKEX results announcements) and the periodic reports (`isCoreFiling`). Runs with the watchlist emails' filing
  * scan (registry `withEarningsSaves`), no Claude call; nothing new = no call to his drive. Each saved report then queues
  * ONE model update for the desk runner, once `MODEL_UPDATES_ON` (freeze.ts). During the one try (`earningsTrial`): that
- * ticker only, its newest report only, and nothing more once its one update has been asked.
+ * ticker only, its reports of the last `EARNINGS_TRIAL_DAYS` days, and nothing more once its one update has been asked.
  */
 export const EARNINGS_SOURCE = "earnings-write";
 /** Also the days a failed save is tried again. No 10-year backlog: that is `onedrive-filings`. */
 export const EARNINGS_DAYS = 14;
-const since = () => new Date(Date.now() - EARNINGS_DAYS * 86_400_000);
+const since = (trial: string | null) => new Date(Date.now() - (trial ? EARNINGS_TRIAL_DAYS : EARNINGS_DAYS) * 86_400_000);
 
 type Kind = { registry: string; form: string | null; title: string };
 const is6K = (f: Kind) => f.registry === "sec" && /^6-K(\/A)?$/.test(f.form ?? "");
@@ -63,7 +63,7 @@ const earningsWrite = (trial: string | null): Source => ({
   name: EARNINGS_SOURCE,
   requiredEnv: MS_ENV,
   covers: (symbol) => !trial || symbol === trial,
-  fetch: (symbol, ctx) => writeBack(symbol, ctx, { since: since(), accept: (f) => isEarningsReport(f) || is6K(f), get, ...(trial ? { max: 1 } : {}) }),
+  fetch: (symbol, ctx) => writeBack(symbol, ctx, { since: since(trial), accept: (f) => isEarningsReport(f) || is6K(f), get }),
 });
 
 /** The try is over once its one update was asked, whatever came of it. */
@@ -76,7 +76,7 @@ async function waiting(db: Db, trial: string | null): Promise<string[]> {
     .select({ symbol: filings.symbol, registry: filings.registry, form: filings.form, title: filings.title })
     .from(filings)
     .leftJoin(onedriveFiles, eq(onedriveFiles.filingId, filings.id))
-    .where(and(gte(filings.filedAt, since()), isNotNull(filings.url), isNull(onedriveFiles.itemId)));
+    .where(and(gte(filings.filedAt, since(trial)), isNotNull(filings.url), isNull(onedriveFiles.itemId)));
   const due = new Set(rows.filter((f) => isEarningsReport(f) || is6K(f)).map((f) => f.symbol));
   return (await activeSymbols(db)).filter((s) => due.has(s) && (!trial || s === trial));
 }
@@ -91,7 +91,7 @@ export async function queueModelUpdates(db: Db, trial = earningsTrial()): Promis
     .select({ symbol: filings.symbol, registry: filings.registry, form: filings.form, title: filings.title, savedAt: onedriveFiles.firstSeenAt })
     .from(onedriveFiles)
     .innerJoin(filings, eq(onedriveFiles.filingId, filings.id))
-    .where(gte(filings.filedAt, since()));
+    .where(gte(filings.filedAt, since(trial)));
   const requested = await db
     .select({ symbol: buildRequests.symbol, at: sql<string>`max(${buildRequests.requestedAt})` })
     .from(buildRequests)

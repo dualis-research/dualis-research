@@ -428,12 +428,13 @@ describe("earnings-saves dimension (Thierry 2026-12-22)", () => {
     expect(await queueModelUpdates(db, null)).toEqual(["MNRO"]);
   });
 
-  it("one try: the newest report of that company only, one update ever, nothing for the others", async () => {
-    await add("MNRO", 1, "8-K", "Current report: results of operations", 2, RESULTS);
-    await add("MNRO", 2, "10-Q", "Quarterly report", 1);
+  it("one try: that company's last results only, one update ever, nothing for the others", async () => {
+    await add("MNRO", 1, "8-K", "Current report: results of operations", 45, RESULTS);
+    await add("MNRO", 2, "10-Q", "Quarterly report", 40);
+    await add("MNRO", 7, "10-Q", "Quarterly report", 130);
     await add("CNRD", 3, "10-Q", "Quarterly report", 1);
     await run("MNRO", true);
-    expect(await db.select().from(onedriveFiles).where(eq(onedriveFiles.kind, "filing"))).toMatchObject([{ symbol: "MNRO" }]);
+    expect(await db.select().from(onedriveFiles).where(eq(onedriveFiles.kind, "filing"))).toMatchObject([{ symbol: "MNRO" }, { symbol: "MNRO" }]);
     expect(await db.select().from(buildRequests)).toMatchObject([{ symbol: "MNRO", kind: "update", status: "queued" }]);
     for (const status of ["done", "failed", "skipped"] as const) {
       await db.update(buildRequests).set({ status });
@@ -479,5 +480,6 @@ describe("rules", () => {
   });
   it("names files OneDrive accepts", () => {
     expect(filingFileName({ filedAt: new Date("2026-01-02T00:00:00Z"), form: "10-Q", title: 'Q: "report" a/b' }, "htm")).toBe("2026-01-02 10-Q Q report a b.htm");
+    expect(filingFileName({ filedAt: new Date("2026-01-02T00:00:00Z"), form: null, title: "Statements&#x2f;ESG [Annual Report &#x2f; Other]" }, "pdf")).toBe("2026-01-02 Statements ESG [Annual Report Other].pdf");
   });
 });

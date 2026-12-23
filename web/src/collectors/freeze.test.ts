@@ -59,9 +59,9 @@ describe("compute freeze (Thierry 2026-12-19; the website sync let through, Thie
     expect(modelUpdatesAllowed({ saves: true, updates: true })).toBe(true);
   });
 
-  it("the one try is Water Oasis (Thierry 2026-12-22), and ends when a general switch turns on", () => {
-    expect(EARNINGS_TRIAL).toBe("1161.HK");
-    expect([earningsTrial(), earningsSavesAllowed(), modelUpdatesAllowed()]).toEqual(["1161.HK", true, true]);
+  it("the one try is Quantum (Thierry 2026-12-23), and ends when a general switch turns on", () => {
+    expect(EARNINGS_TRIAL).toBe("QMCO");
+    expect([earningsTrial(), earningsSavesAllowed(), modelUpdatesAllowed()]).toEqual(["QMCO", true, true]);
     expect(earningsTrial({ saves: true })).toBeNull();
     expect([earningsSavesAllowed({ trial: null }), modelUpdatesAllowed({ trial: null })]).toEqual([false, false]);
   });

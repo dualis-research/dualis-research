@@ -48,13 +48,16 @@ export function buildsAllowed(o: { enabled?: boolean; frozen?: boolean; allowedW
  *   emails (02:00 UTC and every 6 hours). No Claude call.
  * - `MODEL_UPDATES_ON`: a saved report queues a model update for the desk runner (`desk/update.ts`), Claude calls on his
  *   subscription. Needs the saves: the update starts from the saved report.
- * Before them, one try (Thierry 2026-12-22: « Try once on one company », then « try on water oasis »): with both switches
- * off, `EARNINGS_TRIAL` = the ONE ticker whose latest results report is saved and whose model is updated, ONCE in all
- * (one report, one request ever: `earnings-saves`). Null = no try.
+ * Before them, one try at a time, each on his word: with both switches off, `EARNINGS_TRIAL` = the ONE ticker whose
+ * results reports of the last `EARNINGS_TRIAL_DAYS` days are saved and whose model is updated, ONCE in all (one request
+ * ever: `earnings-saves`). Null = no try. Water Oasis (2026-12-22): saved, its model already held the results. Quantum
+ * (Thierry 2026-12-23: « Try once on Quantum (QMCO) »): its November results, which came after his model's last change.
  */
 export const EARNINGS_SAVES_ON = false;
 export const MODEL_UPDATES_ON = false;
-export const EARNINGS_TRIAL: string | null = "1161.HK";
+export const EARNINGS_TRIAL: string | null = "QMCO";
+/** Reaches back to the last results of the company tried; the general saves read `EARNINGS_DAYS`. */
+export const EARNINGS_TRIAL_DAYS = 60;
 export const EARNINGS_SAVES = "earnings-saves";
 type EarningsSwitches = { saves?: boolean; updates?: boolean; trial?: string | null };
 const earningsSwitches = ({ saves = EARNINGS_SAVES_ON, updates = MODEL_UPDATES_ON, trial = EARNINGS_TRIAL }: EarningsSwitches) => ({ saves, updates, trial });
