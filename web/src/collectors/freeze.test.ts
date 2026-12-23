@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { allowedWhileFrozen, COMPUTE_FROZEN, EARNINGS_SAVES_ON, EARNINGS_TRIAL, earningsSavesAllowed, earningsTrial, MODEL_UPDATES_ON, modelUpdatesAllowed, DATA_REFRESH, WEBSITE_SYNC } from "./freeze";
+import { allowedWhileFrozen, COMPUTE_FROZEN, EARNINGS_SAVES_ON, EARNINGS_TRIAL, documentsAllowed, documentTrial, earningsSavesAllowed, earningsTrial, MODEL_UPDATES_ON, modelUpdatesAllowed, DATA_REFRESH, WEBSITE_SYNC } from "./freeze";
 import { dimensionsFor, withEarningsSaves } from "./registry";
 
 const run = (arg: string, frozen?: boolean) => allowedWhileFrozen(dimensionsFor(arg), frozen).map((d) => d.name);
@@ -64,6 +64,13 @@ describe("compute freeze (Thierry 2026-12-19; the website sync let through, Thie
     expect([earningsTrial(), earningsSavesAllowed(), modelUpdatesAllowed()]).toEqual(["QMCO", true, true]);
     expect(earningsTrial({ saves: true })).toBeNull();
     expect([earningsSavesAllowed({ trial: null }), modelUpdatesAllowed({ trial: null })]).toEqual([false, false]);
+  });
+
+  it("the « Latest update » document has its own one try, Water Oasis (Thierry 2026-12-23)", () => {
+    expect([documentTrial(), documentsAllowed()]).toEqual(["1161.HK", true]);
+    expect(documentsAllowed({ document: null })).toBe(false);
+    expect([documentTrial({ saves: true, updates: true }), documentsAllowed({ saves: true, updates: true })]).toEqual([null, true]);
+    expect(documentsAllowed({ saves: true })).toBe(false);
   });
 
   it("lifted, runs what was asked", () => {

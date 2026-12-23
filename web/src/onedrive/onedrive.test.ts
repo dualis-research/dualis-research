@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { onedrive } from "@/collectors/dimensions/onedrive";
 import { onedriveFilings } from "@/collectors/dimensions/onedrive-filings";
-import { earningsSavesFor, isResultsText, promoteEarningsSaves, queueModelUpdates } from "@/collectors/dimensions/earnings-saves";
+import { type AfterResults, earningsSavesFor, isResultsText, promoteEarningsSaves, queueAfterResults } from "@/collectors/dimensions/earnings-saves";
 import { runDimension } from "@/collectors/runner";
 import type { SourceContext } from "@/collectors/types";
 import { buildRequests } from "@/db/schema/builds";
@@ -369,7 +369,9 @@ describe("earnings-saves dimension (Thierry 2026-12-22)", () => {
   };
   const saved = async () => (await db.select().from(onedriveFiles).where(eq(onedriveFiles.kind, "filing"))).map((f) => f.name.slice(11)).sort();
   const RESULTS = "<p>Acme announces third quarter 2026 results</p><p>Revenue rose to $130 million. Net loss was $2 million.</p>";
-  const run = (trial: string | null = null, updates = false) => runDimension(db, earningsSavesFor(trial, updates), { trigger: "test", ctx: ctx() });
+  const OFF = { update: "off", results: "off" } as const;
+  const ALL = { update: null, results: null } as const;
+  const run = (trial: string | null = null, after: AfterResults = OFF) => runDimension(db, earningsSavesFor(trial, after), { trigger: "test", ctx: ctx() });
 
   beforeEach(async () => {
     await db.delete(filings);
@@ -414,18 +416,21 @@ describe("earnings-saves dimension (Thierry 2026-12-22)", () => {
     expect(await saved()).toHaveLength(1);
   });
 
-  it("queues one model update per saved report, and only once Thierry allowed it", async () => {
+  it("queues one model update per saved report and one document per results season, and only once Thierry allowed it", async () => {
     await add("MNRO", 1, "8-K", "Current report: results of operations", 2, RESULTS);
     await run();
     expect(await db.select().from(buildRequests)).toEqual([]);
-    await promoteEarningsSaves(db, [], true, null);
-    expect(await db.select().from(buildRequests)).toMatchObject([{ symbol: "MNRO", kind: "update", status: "queued" }]);
+    await promoteEarningsSaves(db, [], ALL);
+    expect(await db.select().from(buildRequests)).toMatchObject([{ symbol: "MNRO", kind: "update", status: "queued" }, { symbol: "MNRO", kind: "results", status: "queued" }]);
     await db.update(buildRequests).set({ status: "done" });
-    expect(await queueModelUpdates(db, null)).toEqual([]);
-    // the 10-Q comes later: one more update
+    expect(await queueAfterResults(db, ALL)).toEqual([]);
+    // the 10-Q comes later: one more update, no second document
     await add("MNRO", 2, "10-Q", "Quarterly report", 0);
     await run();
-    expect(await queueModelUpdates(db, null)).toEqual(["MNRO"]);
+    expect(await queueAfterResults(db, ALL)).toEqual(["MNRO update"]);
+    // the next season's report: a new document
+    await db.update(buildRequests).set({ status: "done", requestedAt: new Date(Date.now() - 90 * 86_400_000) });
+    expect(await queueAfterResults(db, ALL)).toEqual(["MNRO update", "MNRO results"]);
   });
 
   it("one try: that company's last results only, one update ever, nothing for the others", async () => {
@@ -433,17 +438,27 @@ describe("earnings-saves dimension (Thierry 2026-12-22)", () => {
     await add("MNRO", 2, "10-Q", "Quarterly report", 40);
     await add("MNRO", 7, "10-Q", "Quarterly report", 130);
     await add("CNRD", 3, "10-Q", "Quarterly report", 1);
-    await run("MNRO", true);
+    await run("MNRO", { update: "MNRO", results: "off" });
     expect(await db.select().from(onedriveFiles).where(eq(onedriveFiles.kind, "filing"))).toMatchObject([{ symbol: "MNRO" }, { symbol: "MNRO" }]);
     expect(await db.select().from(buildRequests)).toMatchObject([{ symbol: "MNRO", kind: "update", status: "queued" }]);
     for (const status of ["done", "failed", "skipped"] as const) {
       await db.update(buildRequests).set({ status });
       await add("MNRO", { done: 4, failed: 5, skipped: 6 }[status], "10-Q", "Quarterly report", 0);
       const calls = ms.calls.length;
-      await run("MNRO", true);
+      await run("MNRO", { update: "MNRO", results: "off" });
       expect(ms.calls.length).toBe(calls);
       expect(await db.select().from(buildRequests)).toHaveLength(1);
     }
+  });
+
+  it("the document has its own one try, on a report already saved", async () => {
+    await add("MNRO", 1, "10-Q", "Quarterly report", 5);
+    await add("CNRD", 3, "10-Q", "Quarterly report", 1);
+    await run();
+    const after = { update: "CNRD", results: "MNRO" };
+    expect(await queueAfterResults(db, after)).toEqual(["CNRD update", "MNRO results"]);
+    await db.update(buildRequests).set({ status: "failed" });
+    expect(await queueAfterResults(db, after)).toEqual([]);
   });
 });
 

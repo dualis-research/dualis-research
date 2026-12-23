@@ -11,8 +11,10 @@ import type { Db } from "@/db/types";
 /** Queues a build for `symbol`, or returns the one already open. */
 export const requestBuild = (db: Db, symbol: string, requestedBy: string) => request(db, symbol, "build", requestedBy);
 
-/** Queues a model update after new results (Thierry 2026-12-22), or returns the one already open. */
-export const requestModelUpdate = (db: Db, symbol: string) => request(db, symbol, "update", "earnings-saves");
+/** What new results queue: the model update (Thierry 2026-12-22), then the « Latest update » document (2026-12-23). */
+export const RESULTS_KINDS = ["update", "results"] as const satisfies readonly BuildKind[];
+export const requestAfterResults = (db: Db, symbol: string, kind: (typeof RESULTS_KINDS)[number]) => request(db, symbol, kind, "earnings-saves");
+export const requestModelUpdate = (db: Db, symbol: string) => requestAfterResults(db, symbol, "update");
 
 async function request(db: Db, symbol: string, kind: BuildKind, requestedBy: string): Promise<{ created: boolean; request: BuildRequest }> {
   const [created] = await db.insert(buildRequests).values({ symbol, kind, requestedBy }).onConflictDoNothing().returning();
@@ -36,7 +38,7 @@ export async function latestBuild(db: Db, symbol: string, kind: BuildKind = "bui
 }
 
 /** Takes the oldest queued request of the kinds allowed and marks it building (one claimer wins, even with two runners). */
-export async function claimNext(db: Db, kinds: BuildKind[] = ["build", "update"]): Promise<BuildRequest | null> {
+export async function claimNext(db: Db, kinds: BuildKind[] = ["build", ...RESULTS_KINDS]): Promise<BuildRequest | null> {
   if (!kinds.length) return null;
   const rows = await db.execute(sql`
     UPDATE app.build_requests SET status = 'building'
@@ -48,7 +50,7 @@ export async function claimNext(db: Db, kinds: BuildKind[] = ["build", "update"]
   return row;
 }
 
-export type BuildOutcome = { status: Exclude<BuildStatus, "building">; note?: string | null; modelUrl?: string | null; reportUrl?: string | null };
+export type BuildOutcome = { status: Exclude<BuildStatus, "building">; note?: string | null; title?: string | null; modelUrl?: string | null; reportUrl?: string | null };
 
 /** Closes a request (or puts it back in the queue: `status: "queued"`). */
 export async function finishBuild(db: Db, id: string, o: BuildOutcome): Promise<void> {
@@ -57,6 +59,7 @@ export async function finishBuild(db: Db, id: string, o: BuildOutcome): Promise<
     .set({
       status: o.status,
       note: o.note ?? null,
+      title: o.title ?? null,
       modelUrl: o.modelUrl ?? null,
       reportUrl: o.reportUrl ?? null,
       finishedAt: o.status === "queued" ? null : new Date(),

@@ -8,7 +8,7 @@ export type Build = (req: BuildRequest) => Promise<BuildOutcome>;
 /**
  * One poll of the desk runner (systemd timer, every 10 minutes): nothing at all while builds are off (`buildsAllowed`
  * and `modelUpdatesAllowed` in `collectors/freeze.ts`); else the oldest queued request of the `kinds` allowed (a model +
- * IC report, or a model update after new results), closed with what came out.
+ * IC report, or a model update or a « Latest update » document after new results), closed with what came out.
  * A Claude usage limit puts the request back in the queue: a later poll starts it again after the reset.
  */
 export async function runOnce(db: Db, o: { allowed: boolean; kinds?: BuildKind[]; build: Build }): Promise<"off" | "idle" | BuildOutcome["status"]> {
