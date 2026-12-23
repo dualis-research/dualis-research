@@ -1,0 +1,1 @@
+ALTER TABLE "app"."build_requests" ADD COLUMN "model_item_id" text;

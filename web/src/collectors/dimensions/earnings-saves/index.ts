@@ -4,7 +4,7 @@ import { onedriveFiles } from "@/db/schema/onedrive";
 import { filings } from "@/db/schema/silver";
 import type { Db } from "@/db/types";
 import { latestBuild, requestAfterResults, RESULTS_KINDS } from "@/desk/requests";
-import { documentsAllowed, documentTrial, EARNINGS_TRIAL_DAYS, earningsTrial, modelUpdatesAllowed } from "../../freeze";
+import { documentsAllowed, documentTrial, EARNINGS_TRIAL_DAYS, earningsTrial, modelUpdatesAllowed, refreshAllowed, refreshTrial } from "../../freeze";
 import { SEC_HEADERS } from "../../markets";
 import type { Dimension, PromoteResult, Source, SourceContext } from "../../types";
 import { documentKind, pressRelease, secIndexUrl } from "../filing-documents/sources";
@@ -19,7 +19,7 @@ import { activeSymbols } from "../watchlist";
  * (Dualis) » folder: the results press release (SEC 8-K item 2.02 = its exhibit 99.1, a foreign filer's 6-K that carries
  * results, HKEX results announcements) and the periodic reports (`isCoreFiling`). Runs with the watchlist emails' filing
  * scan (registry `withEarningsSaves`), no Claude call; nothing new = no call to his drive. Each saved report then queues
- * ONE model update and, once per results season, ONE « Latest update » document for the desk runner, once
+ * ONE model update and, once per results season, ONE « Latest update » document then ONE IC report refresh for the desk runner, once
  * `MODEL_UPDATES_ON` (freeze.ts). During the one try (`earningsTrial`): that ticker only, its reports of the last
  * `EARNINGS_TRIAL_DAYS` days, and nothing more once its one update has been asked. The document has its own one try
  * (`documentTrial`), on a report already saved.
@@ -84,9 +84,9 @@ async function waiting(db: Db, trial: string | null): Promise<string[]> {
 
 /** Per kind: null = every followed ticker, a ticker = its one try, "off" = nothing. */
 export type AfterResults = Record<(typeof RESULTS_KINDS)[number], string | null | "off">;
-const afterResults = (): AfterResults => ({ update: modelUpdatesAllowed() ? earningsTrial() : "off", results: documentsAllowed() ? documentTrial() : "off" });
+const afterResults = (): AfterResults => ({ update: modelUpdatesAllowed() ? earningsTrial() : "off", results: documentsAllowed() ? documentTrial() : "off", refresh: refreshAllowed() ? refreshTrial() : "off" });
 
-/** The announcement and the full report of one period come within weeks: one document for both, never two. */
+/** The announcement and the full report of one period come within weeks: one document and one IC report refresh for both, never two. */
 export const ONE_DOCUMENT_DAYS = 45;
 
 /**
@@ -110,7 +110,7 @@ export async function queueAfterResults(db: Db, after: AfterResults = afterResul
       const last = await latestBuild(db, symbol, kind);
       if (last && !reports.some((f) => f.symbol === symbol && f.savedAt > last.requestedAt)) continue;
       const written = last && !["failed", "skipped"].includes(last.status);
-      if (kind === "results" && written && Date.now() - last.requestedAt.getTime() < ONE_DOCUMENT_DAYS * 86_400_000) continue;
+      if (kind !== "update" && written && Date.now() - last.requestedAt.getTime() < ONE_DOCUMENT_DAYS * 86_400_000) continue;
       if ((await requestAfterResults(db, symbol, kind)).created) queued.push(`${symbol} ${kind}`);
     }
   }
@@ -127,7 +127,7 @@ export async function promoteEarningsSaves(db: Db, fetches: BronzeFetch[], after
 
 export const earningsSavesFor = (trial: string | null, after?: AfterResults): Dimension => ({
   name: "earnings-saves",
-  description: "Saves each new results report of a followed company into its \"Filings (Dualis)\" folder in Thierry's OneDrive, then queues its model update and its « Latest update » document.",
+  description: "Saves each new results report of a followed company into its \"Filings (Dualis)\" folder in Thierry's OneDrive, then queues its model update, its « Latest update » document and the refresh of its IC report.",
   sources: [earningsWrite(trial)],
   subjects: (db) => waiting(db, trial),
   promote: (db, fetches) => promoteEarningsSaves(db, fetches, after),

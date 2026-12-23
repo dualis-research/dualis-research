@@ -52,18 +52,19 @@ export function buildsAllowed(o: { enabled?: boolean; frozen?: boolean; allowedW
  * results reports of the last `EARNINGS_TRIAL_DAYS` days are saved and whose model is updated, ONCE in all (one request
  * ever: `earnings-saves`). Null = no try. Water Oasis (2026-12-22): saved, its model already held the results. Quantum
  * (Thierry 2026-12-23: « Try once on Quantum (QMCO) »): its November results, put in his model. Miraial (Thierry
- * 2026-12-23: « One more company », « miraial »): report saved, model updated, document written, once.
+ * 2026-12-23: « One more company », « miraial »): report saved, model updated, document written, once. All
+ * three are used up: null until he names another.
  */
 export const EARNINGS_SAVES_ON = false;
 export const MODEL_UPDATES_ON = false;
-export const EARNINGS_TRIAL: string | null = "4238.T";
+export const EARNINGS_TRIAL: string | null = null;
 /** Reaches back to the last results of the company tried; the general saves read `EARNINGS_DAYS`. */
 export const EARNINGS_TRIAL_DAYS = 60;
 /**
  * The same, for the « Latest update » document written after results (`desk/results.ts`, Thierry 2026-12-23): it follows
  * `MODEL_UPDATES_ON`; before that, ONE document for ONE ticker (« try with water oasis », written 2026-12-23; then Miraial).
  */
-export const DOCUMENT_TRIAL: string | null = "4238.T";
+export const DOCUMENT_TRIAL: string | null = null;
 export const EARNINGS_SAVES = "earnings-saves";
 type EarningsSwitches = { saves?: boolean; updates?: boolean; trial?: string | null };
 const earningsSwitches = ({ saves = EARNINGS_SAVES_ON, updates = MODEL_UPDATES_ON, trial = EARNINGS_TRIAL }: EarningsSwitches) => ({ saves, updates, trial });
@@ -85,6 +86,11 @@ export function documentTrial({ document = DOCUMENT_TRIAL, ...o }: EarningsSwitc
 export function documentsAllowed({ document = DOCUMENT_TRIAL, ...o }: EarningsSwitches & { document?: string | null } = {}): boolean {
   return modelUpdatesAllowed({ ...o, trial: document });
 }
+
+/** The IC report refreshed after them (`desk/refresh.ts`, Thierry 2026-12-23): the same switch, its own one try, none yet. */
+export const REFRESH_TRIAL: string | null = null;
+export const refreshAllowed = (o: EarningsSwitches = {}) => modelUpdatesAllowed({ trial: REFRESH_TRIAL, ...o });
+export const refreshTrial = (o: EarningsSwitches = {}) => earningsTrial({ trial: REFRESH_TRIAL, ...o });
 
 /** The watchlist news email: what the morning email (and the urgent one) read, nothing else. */
 export const EMAIL_RUNS = ["daily-email", "news-alert"] as const;

@@ -4,10 +4,11 @@ import { app } from "./app";
 
 export type BuildStatus = "queued" | "building" | "done" | "needs_review" | "failed" | "skipped";
 /**
- * build = the button (model + IC report); after new results, update = their figures put into the existing model
- * (`desk/update.ts`) and results = the short « Latest update » document (`desk/results.ts`).
+ * build = the button (IC report on the company's one model, built first when there is none); after new results, in this
+ * order: update = their figures put into that model (`desk/update.ts`), results = the short « Latest update » document
+ * (`desk/results.ts`), refresh = the IC report brought up to them (`desk/refresh.ts`).
  */
-export type BuildKind = "build" | "update" | "results";
+export type BuildKind = "build" | "update" | "results" | "refresh";
 
 /**
  * « Build model & IC report » (Analysis page button; Antoine 2026-12-21, pending Thierry's OK): one row per click.
@@ -30,7 +31,9 @@ export const buildRequests = app.table(
     note: text("note"),
     /** The document's name on the page, « Latest update - Q1 2026 » (kind results). */
     title: text("title"),
+    /** The company's one model, as read or made by this request. */
     modelUrl: text("model_url"),
+    modelItemId: text("model_item_id"),
     reportUrl: text("report_url"),
     finishedAt: timestamp("finished_at", { withTimezone: true }),
   },

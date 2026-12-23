@@ -12,33 +12,9 @@ import type { Db } from "@/db/types";
 import { testDb } from "@/test/db";
 import type { claude } from "./build";
 import { claimNext, requestModelUpdate } from "./requests";
-import { applyChanges, type ModelFile, pickModel, updatedName, updateRequest } from "./update";
+import { applyChanges, updatedName, updateRequest } from "./update";
 
-const file = (path: string, day = "2026-01-01"): ModelFile => ({ id: path, name: path.split("/").pop()!, path, parentId: "p", lastModifiedDateTime: `${day}T00:00:00Z` });
-
-describe("which model is updated", () => {
-  const files = [
-    file("Models/MNRO_Model - v1.1.xlsx", "2026-12-20"),
-    file("Model/MNRO Model (Dualis) - 2026-12-22.xlsx", "2026-12-22"),
-    file("Archive/MNRO_Model - v1.0.xlsx", "2026-12-23"),
-    file("Models/~$MNRO_Model - v1.1.xlsx", "2026-12-23"),
-    file("Models/MNRO_Model - v1.1 - results 2026-12-21 (needs review).xlsx", "2026-12-21"),
-    file("Filings (Dualis)/data.xlsx", "2026-12-23"),
-    file("old.xls", "2026-12-23"),
-  ];
-  it("Claude picks among several; never offered an archive, a lock file, a filing or a copy that failed its check", async () => {
-    const asked: string[] = [];
-    const pick = (answer: string) => pickModel(files, "Monro (MNRO)", async (p) => (asked.push(p), answer));
-    expect((await pick("2"))?.name).toBe("MNRO_Model - v1.1.xlsx");
-    expect(asked[0]).toContain("1. Model/MNRO Model (Dualis) - 2026-12-22.xlsx");
-    expect(asked[0]).not.toMatch(/Archive|~\$|needs review|Filings|old\.xls|\n3\. /);
-    for (const none of ["0", "7", "I think 1 or 2"]) expect(await pick(none)).toBeNull();
-  });
-  it("the only workbook, with no call; none = null", async () => {
-    const never = async () => { throw new Error("asked"); };
-    expect((await pickModel([file("ADF.xlsx"), file("notes.docx")], "ADF", never))?.name).toBe("ADF.xlsx");
-    expect(await pickModel([file("notes.docx")], "ADF", never)).toBeNull();
-  });
+describe("the new file", () => {
   it("names the new file after his, one date only", () => {
     expect(updatedName("MNRO model.xlsx", "2026-12-22", false)).toBe("MNRO model - results 2026-12-22.xlsx");
     expect(updatedName("MNRO model - results 2026-09-20.xlsx", "2026-12-22", false)).toBe("MNRO model - results 2026-12-22.xlsx");
@@ -176,6 +152,7 @@ describe.runIf(tools)("putting the results in (real workbook)", { timeout: 120_0
       const { request } = await requestModelUpdate(db, "MNRO");
       const prompts: string[] = [];
       const ask = (async (_env, o) => {
+        if (/Which ONE/.test(o.prompt)) return "1";
         prompts.push(o.prompt);
         if (o.model === "opus") writeFileSync(join(o.cwd, "changes.json"), JSON.stringify({ changes: answers.shift() }));
         else writeFileSync(join(o.cwd, "check.md"), verdicts.shift()!);
@@ -186,7 +163,7 @@ describe.runIf(tools)("putting the results in (real workbook)", { timeout: 120_0
 
     it("saves a new file beside his model, his own never written to", async () => {
       const { prompts, outcome } = await go([Q3], ["RESULT PASS"]);
-      expect(outcome).toMatchObject({ status: "done", modelUrl: "https://x/new" });
+      expect(outcome).toMatchObject({ status: "done", modelUrl: "https://x/new", modelItemId: "new" });
       expect(uploads).toEqual([{ parentId: "md", name: `MNRO model - results ${new Date().toISOString().slice(0, 10)}.xlsx` }]);
       expect(prompts[0]).not.toMatch(/\{[A-Z0-9_]+\}/);
     });
@@ -197,7 +174,7 @@ describe.runIf(tools)("putting the results in (real workbook)", { timeout: 120_0
       expect(uploads[0].name).toMatch(/\(needs review\)\.xlsx$/);
     });
     it("nothing to add, or no model = nothing saved", async () => {
-      expect((await go([[]], [])).outcome).toMatchObject({ status: "skipped", note: "The model already holds these results" });
+      expect((await go([[]], [])).outcome).toMatchObject({ status: "skipped", note: "The model already holds these results", modelItemId: "his" });
       await db.delete(buildRequests).where(eq(buildRequests.symbol, "MNRO"));
       const none = await go([], [], false);
       expect(none.outcome.status).toBe("skipped");

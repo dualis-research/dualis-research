@@ -11,6 +11,8 @@ import * as gold from "@/db/schema/gold";
 import type { BuildRequest } from "@/db/schema/builds";
 import type { Db } from "@/db/types";
 import { safeName } from "@/onedrive/rules";
+import { companyFiles, type FileDrive, OLD_FORMAT, readable, UNCLEAR } from "./model";
+import { askModel, readModel, recalculate, writePrice } from "./read-model";
 import type { BuildOutcome } from "./requests";
 
 /**
@@ -98,9 +100,9 @@ export async function exportInputs(db: Db, symbol: string, dir: string): Promise
   await writeFile(join(dir, "prices.csv"), csv([["date", "open", "high", "low", "close", "volume"], ...bars.map((b) => [b.date, b.open, b.high, b.low, b.close, b.volume])]));
 }
 
-type Step = { status: "ready" | "needs_review" | "failed"; note: string; file?: string };
+export type Step = { status: "ready" | "needs_review" | "failed"; note: string; file?: string };
 
-async function buildModel(env: Env, v: Record<string, string>, out: string): Promise<Step> {
+async function buildModel(env: Env, v: Record<string, string>, out: string, ask: typeof claude): Promise<Step> {
   const { TICKER: T, DATE: D, NAME, CIK10 } = v;
   const sec = CIK10 !== "none";
   let prompt = fill(await readFile(join(HERE, "model_prompt.md"), "utf8"), { ...v, OUT: out });
@@ -126,16 +128,16 @@ Write ${out}/check.md: a table of every comparison (cell, model, source, match),
   const xlsx = join(out, `${T} Model - ${D}.xlsx`);
   const log = join(out, "builder.jsonl");
   const verify = () => run(env.python, ["-I", join(out, "verify_model.py")], { cwd: out, timeout: 20 * 60_000 }).then(() => true, () => false);
-  const checker = () => claude(env, { prompt: check, model: SONNET, tools: ["Bash", "Read", "Write", "Glob", "Grep"], cwd: out, log: join(out, "checker.jsonl") });
+  const checker = () => ask(env, { prompt: check, model: SONNET, tools: ["Bash", "Read", "Write", "Glob", "Grep"], cwd: out, log: join(out, "checker.jsonl") });
 
-  await claude(env, { prompt, model: OPUS, tools, cwd: out, log });
+  await ask(env, { prompt, model: OPUS, tools, cwd: out, log });
   // gate 1: the builder's own verification must pass on the recalculated workbook
   await verify();
   if (!(await readdir(out)).includes(`${T} Model - ${D}.xlsx`)) return { status: "failed", note: "the model builder produced no workbook" };
   await checker();
   if (!(await passed(join(out, "check.md")))) {
     // one repair round: the builder fixes what the checker found, then the checker runs again
-    await claude(env, {
+    await ask(env, {
       prompt: `${prompt}\n\nA second checker found problems, listed in ${out}/check.md. Fix every one in the workbook, sources.csv and writeup.md, rerun verify_model.py until it passes, and keep the old workbook as '${T} Model - ${D} (before fix).xlsx'. Add what you changed and why to build.log.md.`,
       model: OPUS,
       tools,
@@ -153,7 +155,7 @@ Write ${out}/check.md: a table of every comparison (cell, model, source, match),
   };
 }
 
-async function buildIc(env: Env, v: Record<string, string>, out: string): Promise<Step> {
+async function buildIc(env: Env, v: Record<string, string>, out: string, ask: typeof claude): Promise<Step> {
   const { TICKER: T, NAME } = v;
   await mkdir(join(out, "charts"), { recursive: true });
   await mkdir(join(out, "sources"), { recursive: true });
@@ -166,14 +168,17 @@ async function buildIc(env: Env, v: Record<string, string>, out: string): Promis
 3b. Visuals: count the charts and the tables in report.md; flag as a problem every table of numbers that a chart could show (the brief says visuals first: tables only for words) and any report with fewer than 12 exhibits.
 4. Style: no em dashes or en dashes in report.md, and no lexicon or terms-and-definitions section.
 4b. Sources: every external source must be the company's or a competitor's own filing or report, Yahoo Finance, IBISWorld, a Big 4 firm (Deloitte, PwC, EY, KPMG), a bulge-bracket bank (Goldman Sachs, Morgan Stanley, J.P. Morgan, BofA, Citi, Barclays, UBS, Deutsche Bank) a Big 3 consultancy (McKinsey, BCG, Bain) or a government statistics office or regulator. Any other source (associations, market research firms, news, trade press) is a problem.
+4c. The model: the report uses the company's one model and no other:
+${v.MODEL}
+Its forecasts, normalized profit, cash, net debt, share count, multiples and values per share are the model's cells (read them yourself with openpyxl), today's price is the one in ${v.INPUTS}/price.md, and the Valuation section holds nothing the model does not.
 5. If an earlier check exists (${out}/check (round N).md), first confirm each of its problems is fixed.
 A problem = a wrong number or date, a false statement, a missing IC.docx bullet, a source that does not hold the claim, a wrong logo, an unreadable chart. Wording and layout preferences go under 'Advisory' and do not count.
 Write ${out}/check.md: a coverage checklist (bullet, answered yes/no), a table of every number checked (claim, report, source, match), then a list of problems with the fix, then the advisory list. Last line exactly: RESULT PASS or RESULT FAIL <n problems>. Do not edit any other file.`;
   const log = join(out, "builder.jsonl");
-  const checker = () => claude(env, { prompt: check, model: SONNET, tools: ["Bash", "Read", "Write", "Glob", "Grep", "WebFetch"], cwd: out, log: join(out, "checker.jsonl") });
+  const checker = () => ask(env, { prompt: check, model: SONNET, tools: ["Bash", "Read", "Write", "Glob", "Grep", "WebFetch"], cwd: out, log: join(out, "checker.jsonl") });
   const report = join(out, "report.md");
 
-  await claude(env, { prompt, model: OPUS, tools, cwd: out, log });
+  await ask(env, { prompt, model: OPUS, tools, cwd: out, log });
   if (!(await readFile(report, "utf8").catch(() => "")).trim()) return { status: "failed", note: "the IC writer produced no report" };
   await checker();
   // up to two repair rounds (first CVEO run 2026-12-19: one round left 8 small problems)
@@ -181,7 +186,7 @@ Write ${out}/check.md: a coverage checklist (bullet, answered yes/no), a table o
     if (await passed(join(out, "check.md"))) break;
     await writeFile(join(out, `report (before fix ${r}).md`), await readFile(report));
     await rename(join(out, "check.md"), join(out, `check (round ${r}).md`));
-    await claude(env, {
+    await ask(env, {
       prompt: `${prompt}\n\nA second checker found problems, listed in ${out}/check (round ${r}).md. Fix every one in report.md, the charts and sources.csv. Add what you changed and why to build.log.md.`,
       model: OPUS,
       tools,
@@ -202,14 +207,17 @@ Write ${out}/check.md: a coverage checklist (bullet, answered yes/no), a table o
 }
 
 /**
- * One request end to end: inputs from the console, the model, the IC report (reusing the model), both saved to OneDrive
- * by `save`. Output files stay in `DESK_WORK_DIR/<date>-<ticker>-<id>/` for a look when one needs review.
+ * One request end to end: inputs from the console, the company's one model, the IC report written from it. His own model
+ * when he has one (Thierry 2026-12-23: « A Dualis model is built only when you don't have one »), a Dualis one already in
+ * the folder else (moved to Archive = built again), a new one last. What was made goes to OneDrive by `save`. Output files stay in `DESK_WORK_DIR/<date>-<ticker>-<id>/` for a look when one needs review.
  */
 export async function buildRequest(
   db: Db,
   env: Env,
   req: BuildRequest,
-  save: (o: { symbol: string; date: string; model: Uint8Array | null; report: Uint8Array | null }) => Promise<{ modelUrl: string | null; reportUrl: string | null }>,
+  connect: () => Promise<FileDrive>,
+  save: (o: { symbol: string; date: string; model: Uint8Array | null; report: Uint8Array | null }) => Promise<{ modelUrl: string | null; modelItemId: string | null; reportUrl: string | null }>,
+  ask: typeof claude = claude,
 ): Promise<BuildOutcome> {
   const symbol = req.symbol;
   const date = new Date().toISOString().slice(0, 10);
@@ -225,7 +233,14 @@ export async function buildRequest(
   const icDir = join(base, "ic");
   await mkdir(modelDir, { recursive: true });
   await mkdir(icDir, { recursive: true });
+  const drive = await connect();
+  const mine = await companyFiles(db, drive, symbol);
+  const picked = await askModel(ask, env, mine, `${profile?.name ?? symbol} (${symbol})`, base);
+  // A second model beside one we could not tell apart is how the reports came to contradict each other.
+  if (!picked.model && picked.why === "unclear") return { status: "failed", note: `${UNCLEAR}: keep the one to use there and move the others to Archive` };
+  if (picked.model && !readable(picked.model)) return { status: "failed", note: OLD_FORMAT(picked.model.name) };
   await exportInputs(db, symbol, inputs);
+  await writePrice(db, symbol, inputs);
   const cik = await secCik(symbol);
   const vars = {
     TICKER: symbol,
@@ -238,14 +253,21 @@ export async function buildRequest(
     PYTHON: env.python,
     SKILL,
     SEC_UA: SEC_HEADERS["User-Agent"],
-    MODEL_DIR: modelDir,
   };
 
-  const model = await buildModel(env, vars, modelDir);
-  const ic = model.status === "failed" ? null : await buildIc(env, vars, icDir);
+  const his = picked.model ? await readModel(env, drive, mine, picked.model, join(inputs, "model"), { earlier: false }) : null;
+  const model: Step = his ? { status: "ready", note: `from the model "${his.file.name}"` } : await buildModel(env, vars, modelDir, ask);
+  let brief = his?.brief;
+  if (model.file) {
+    const values = join(modelDir, "model (values).xlsx");
+    await recalculate(env.python, model.file, values);
+    brief = `- The model Dualis just built: formulas in ${model.file}, values in ${values}, its write-up in ${modelDir}/writeup.md`;
+  }
+  const ic = model.status === "failed" ? null : await buildIc(env, { ...vars, MODEL: brief! }, icDir, ask);
   const bytes = async (s: Step | null) => (s?.file ? new Uint8Array(await readFile(s.file).catch(() => Buffer.alloc(0))) : null);
   const [m, r] = [await bytes(model), await bytes(ic)];
-  const urls = m?.length || r?.length ? await save({ symbol, date, model: m?.length ? m : null, report: r?.length ? r : null }) : { modelUrl: null, reportUrl: null };
+  const urls = m?.length || r?.length ? await save({ symbol, date, model: m?.length ? m : null, report: r?.length ? r : null }) : { modelUrl: null, modelItemId: null, reportUrl: null };
+  if (his) Object.assign(urls, { modelUrl: his.file.webUrl ?? null, modelItemId: his.file.id });
   const steps = [model, ic].filter((s): s is Step => !!s);
   const status = steps.some((s) => s.status === "failed") ? "failed" : steps.every((s) => s.status === "ready") && ic ? "done" : "needs_review";
   return { status, note: steps.map((s) => s.note).join("; "), ...urls };
