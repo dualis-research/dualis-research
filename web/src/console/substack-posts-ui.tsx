@@ -7,7 +7,7 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import type { SubstackPostKind } from "@/db/schema/substack-posts";
 import type { ActResult, PostDetails, SubstackPost } from "@/substack-posts/posts";
 import { dateFormat } from "./format";
-import { KIND_LIST, KINDS, THEMES } from "./substack-calendar";
+import { KIND_LIST, KINDS, THEMES, ZONE } from "./substack-calendar";
 import { approveAction, judgeAction, saveDetailsAction, saveNoteAction } from "./substack-posts-actions";
 import { VisualZoom } from "./visual-zoom";
 
@@ -312,13 +312,7 @@ export function NoteEditor({ post, approver }: { post: SubstackPost; approver: b
   );
 }
 
-/** The time in the reader's own zone, known only in the browser. */
-function LocalTime({ at }: { at: Date }) {
-  const [label, setLabel] = useState("");
-  const time = at.getTime();
-  useEffect(() => setLabel(dateFormat("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(new Date(time))), [time]);
-  return <time dateTime={at.toISOString()}>{label}</time>;
-}
+const postedAt = (at: Date) => dateFormat("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: ZONE }).format(at);
 
 /** A note that is out. */
 export function PostedNote({ post }: { post: SubstackPost }) {
@@ -330,7 +324,7 @@ export function PostedNote({ post }: { post: SubstackPost }) {
           <h2 className="m-0 text-base font-medium break-words text-kumo-strong">{post.title}</h2>
           {post.scheduledFor && (
             <p className="m-0 text-sm font-medium text-kumo-default">
-              <LocalTime at={post.scheduledFor} />
+              <time dateTime={post.scheduledFor.toISOString()}>{postedAt(post.scheduledFor)}, New York time</time>
             </p>
           )}
         </div>

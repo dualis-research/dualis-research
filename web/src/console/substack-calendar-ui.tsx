@@ -28,7 +28,7 @@ import { byHand, compose, toSend } from "@/substack-posts/compose";
 import type { SubstackPost } from "@/substack-posts/posts";
 import { CopyButton } from "./content-ui";
 import { dateFormat } from "./format";
-import { addDays, backToBack, daySlots, KIND_LIST, KINDS, localInput, type Placed, sameDay, shuffleWeek, weekStart } from "./substack-calendar";
+import { addDays, backToBack, daySlots, KIND_LIST, KINDS, fromInput, type Placed, sameDay, shuffleWeek, toInput, weekStart, ZONE } from "./substack-calendar";
 import { markPostedAction, placeAction, sendAction, syncAction, unscheduleAction } from "./substack-posts-actions";
 import { PostLink, Problem, useAct } from "./substack-posts-ui";
 
@@ -42,8 +42,8 @@ const KIND_ICON: Record<SubstackPostKind, Icon> = {
   book: BookOpenIcon,
 };
 
-const time = (d: Date) => dateFormat("en-GB", { hour: "2-digit", minute: "2-digit" }).format(d);
-const dayMonth = (d: Date) => dateFormat("en-GB", { day: "numeric", month: "short" }).format(d);
+const time = (d: Date) => dateFormat("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: ZONE }).format(d);
+const dayMonth = (d: Date) => dateFormat("en-GB", { day: "numeric", month: "short", timeZone: ZONE }).format(d);
 const placed = (p: SubstackPost): Placed[] => (p.scheduledFor ? [{ id: p.id, kind: p.kind, theme: p.theme, at: p.scheduledFor }] : []);
 
 type State = { label: string; icon: Icon; tone: string };
@@ -159,7 +159,7 @@ function Drop({ on, onDrop, children, className = "" }: { on: boolean; onDrop: (
 
 function PostDialog({ post, now, connected, place, onClose }: { post: SubstackPost; now: Date; connected: boolean; place: (moves: { id: string; at: Date | null }[]) => void; onClose: () => void }) {
   const { pending, error, act } = useAct();
-  const [when, setWhen] = useState(post.scheduledFor ? localInput(post.scheduledFor) : "");
+  const [when, setWhen] = useState(post.scheduledFor ? toInput(post.scheduledFor) : "");
   const s = stateOf(post, now);
   const can = movable(post, now);
   const move = (at: Date | null) => {
@@ -181,8 +181,8 @@ function PostDialog({ post, now, connected, place, onClose }: { post: SubstackPo
         <Preview post={post} />
         {can && (
           <div className="flex flex-wrap items-end gap-2">
-            <Input type="datetime-local" label="Time" value={when} disabled={pending} onChange={(e) => setWhen(e.target.value)} />
-            <Button variant="primary" disabled={pending || !when || when === (post.scheduledFor && localInput(post.scheduledFor))} onClick={() => move(new Date(when))}>
+            <Input type="datetime-local" label="New York time" value={when} disabled={pending} onChange={(e) => setWhen(e.target.value)} />
+            <Button variant="primary" disabled={pending || !when || when === (post.scheduledFor && toInput(post.scheduledFor))} onClick={() => move(fromInput(when))}>
               Move
             </Button>
             {post.scheduledFor && (
@@ -216,7 +216,7 @@ function PostDialog({ post, now, connected, place, onClose }: { post: SubstackPo
   );
 }
 
-/** The week. Drawn in the browser only: the server does not know the reader's time zone. */
+/** The week. Drawn in the browser only: it depends on the minute it is read at. */
 export function SubstackCalendar(props: { posts: SubstackPost[]; approver: boolean; connected: boolean }) {
   const [now, setNow] = useState<Date | null>(null);
   useEffect(() => {
@@ -318,6 +318,7 @@ function Calendar({ posts: saved, approver, connected, now }: { posts: SubstackP
         <h2 className="m-0 px-2 text-base font-medium text-kumo-strong">
           {dayMonth(monday)} to {dayMonth(addDays(monday, 6))}
         </h2>
+        <span className="text-sm text-kumo-subtle">New York time</span>
         <div className="flex flex-wrap gap-2 md:ml-auto">
           <Button variant="secondary" icon={ShuffleIcon} disabled={busy || end <= now} onClick={shuffle}>
             Shuffle
@@ -367,8 +368,8 @@ function Calendar({ posts: saved, approver, connected, now }: { posts: SubstackP
           return (
             <section key={i} aria-label={dayMonth(date)} className="flex min-w-0 flex-col gap-2 rounded-lg bg-kumo-tint p-2">
               <h3 className={`m-0 flex items-baseline gap-1.5 text-sm font-medium ${sameDay(date, now) ? "text-kumo-brand" : "text-kumo-default"}`}>
-                {dateFormat("en-GB", { weekday: "short" }).format(date)}
-                <span className="text-kumo-subtle">{date.getDate()}</span>
+                {dateFormat("en-GB", { weekday: "short", timeZone: ZONE }).format(date)}
+                <span className="text-kumo-subtle">{dateFormat("en-GB", { day: "numeric", timeZone: ZONE }).format(date)}</span>
               </h3>
               {rows.map((r) =>
                 r.post ? (
