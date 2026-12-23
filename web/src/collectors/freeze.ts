@@ -51,18 +51,19 @@ export function buildsAllowed(o: { enabled?: boolean; frozen?: boolean; allowedW
  * Before them, one try at a time, each on his word: with both switches off, `EARNINGS_TRIAL` = the ONE ticker whose
  * results reports of the last `EARNINGS_TRIAL_DAYS` days are saved and whose model is updated, ONCE in all (one request
  * ever: `earnings-saves`). Null = no try. Water Oasis (2026-12-22): saved, its model already held the results. Quantum
- * (Thierry 2026-12-23: « Try once on Quantum (QMCO) »): its November results, which came after his model's last change.
+ * (Thierry 2026-12-23: « Try once on Quantum (QMCO) »): its November results, put in his model. Miraial (Thierry
+ * 2026-12-23: « One more company », « miraial »): report saved, model updated, document written, once.
  */
 export const EARNINGS_SAVES_ON = false;
 export const MODEL_UPDATES_ON = false;
-export const EARNINGS_TRIAL: string | null = "QMCO";
+export const EARNINGS_TRIAL: string | null = "4238.T";
 /** Reaches back to the last results of the company tried; the general saves read `EARNINGS_DAYS`. */
 export const EARNINGS_TRIAL_DAYS = 60;
 /**
  * The same, for the « Latest update » document written after results (`desk/results.ts`, Thierry 2026-12-23): it follows
- * `MODEL_UPDATES_ON`; before that, ONE document for ONE ticker (« try with water oasis »).
+ * `MODEL_UPDATES_ON`; before that, ONE document for ONE ticker (« try with water oasis », written 2026-12-23; then Miraial).
  */
-export const DOCUMENT_TRIAL: string | null = "1161.HK";
+export const DOCUMENT_TRIAL: string | null = "4238.T";
 export const EARNINGS_SAVES = "earnings-saves";
 type EarningsSwitches = { saves?: boolean; updates?: boolean; trial?: string | null };
 const earningsSwitches = ({ saves = EARNINGS_SAVES_ON, updates = MODEL_UPDATES_ON, trial = EARNINGS_TRIAL }: EarningsSwitches) => ({ saves, updates, trial });
