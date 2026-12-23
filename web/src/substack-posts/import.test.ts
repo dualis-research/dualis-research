@@ -102,3 +102,15 @@ it("once a person removed it from Substack, a post taken off the calendar is the
   await placePosts(db, thierry, [{ id, version: 3, at: later }]);
   expect(toSend((await all())[0]!, new Date())).toBe("create");
 });
+
+it("a post moved here and deleted in Substack is the button's to send at its new time", async () => {
+  const later = new Date(Date.now() + 7_200_000);
+  await importPosts(db, [{ ...base, status: "on-substack", at: new Date(Date.now() + 3_600_000).toISOString(), file: PNG }]);
+  const { id } = (await all())[0]!;
+  // Substack still holds it: never sent twice.
+  await placePosts(db, thierry, [{ id, version: 1, at: later }]);
+  expect(toSend((await all())[0]!, new Date())).toBeNull();
+  expect(await confirmMoved(db, thierry, id, 2, true)).toEqual({ ok: true });
+  expect((await all())[0]).toMatchObject({ onSubstack: false, scheduledFor: later, bufferFor: null });
+  expect(toSend((await all())[0]!, new Date())).toBe("create");
+});

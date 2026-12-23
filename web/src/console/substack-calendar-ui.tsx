@@ -173,7 +173,7 @@ function InSubstack({ posts, onClose }: { posts: SubstackPost[]; onClose: () => 
           <Dialog.Title className="text-lg font-semibold">Change these in Substack</Dialog.Title>
           <Dialog.Close render={(props) => <Button {...props} variant="secondary" shape="square" icon={<XIcon />} aria-label="Close" />} />
         </div>
-        <p className="m-0 text-sm text-kumo-subtle">They were scheduled in Substack itself, so only you can change them there. New York time.</p>
+        <p className="m-0 text-sm text-kumo-subtle">They were scheduled in Substack itself, so only you can change them there. Once deleted there, a post goes out through Buffer. New York time.</p>
         <ul className="m-0 flex list-none flex-col gap-3 p-0">
           {posts.map((p) => {
             const still = substackStill(p)!;
@@ -185,8 +185,13 @@ function InSubstack({ posts, onClose }: { posts: SubstackPost[]; onClose: () => 
                     {p.scheduledFor ? `Move from ${dayMonth(still)}, ${time(still)} to ${dayMonth(p.scheduledFor)}, ${time(p.scheduledFor)}` : `Remove it, still set for ${dayMonth(still)}, ${time(still)}`}
                   </span>
                 </div>
-                <Button variant="secondary" disabled={pending} onClick={() => act(() => confirmMovedAction(p.id, p.version))}>
-                  Done
+                {p.scheduledFor && (
+                  <Button variant="secondary" disabled={pending} onClick={() => act(() => confirmMovedAction(p.id, p.version, false))}>
+                    I moved it there
+                  </Button>
+                )}
+                <Button variant="secondary" disabled={pending} onClick={() => act(() => confirmMovedAction(p.id, p.version, true))}>
+                  I deleted it there
                 </Button>
               </li>
             );
@@ -241,7 +246,7 @@ function PostDialog({ post, now, connected, place, onClose }: { post: SubstackPo
         )}
         {still && (
           <p className="m-0 text-sm text-kumo-warning">
-            Substack still posts it on {dayMonth(still)} at {time(still)}, New York time. {post.scheduledFor ? "Change the time in Substack too." : "Remove it in Substack too."}
+            Substack still posts it on {dayMonth(still)} at {time(still)}, New York time. {post.scheduledFor ? "Move it or delete it in Substack too." : "Delete it in Substack too."}
           </p>
         )}
         <div className="flex flex-wrap gap-2">
@@ -256,9 +261,14 @@ function PostDialog({ post, now, connected, place, onClose }: { post: SubstackPo
               Mark as posted
             </Button>
           )}
+          {can && still && post.scheduledFor && (
+            <Button variant="secondary" disabled={pending} onClick={() => act(() => confirmMovedAction(post.id, post.version, false), onClose)}>
+              I moved it in Substack
+            </Button>
+          )}
           {can && still && (
-            <Button variant="secondary" disabled={pending} onClick={() => act(() => confirmMovedAction(post.id, post.version), onClose)}>
-              {post.scheduledFor ? "I changed it in Substack" : "I removed it from Substack"}
+            <Button variant="secondary" disabled={pending} onClick={() => act(() => confirmMovedAction(post.id, post.version, true), onClose)}>
+              I deleted it in Substack
             </Button>
           )}
           {can && !post.onSubstack && (

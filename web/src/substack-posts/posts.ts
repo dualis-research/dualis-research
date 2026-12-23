@@ -212,12 +212,12 @@ export async function unschedulePost(db: Db, person: Person, id: string, version
   return act(db, person, id, version, ["scheduled"], { status: "liked", scheduledFor: null, onSubstack: false, bufferFor: null, bufferClaimedAt: null, bufferError: null });
 }
 
-/** Someone gave a post its calendar time in Substack itself, or removed it there once it was off the calendar: both agree again. */
-export async function confirmMoved(db: Db, person: Person, id: string, version: number): Promise<ActResult> {
+/** Someone gave a post its calendar time in Substack itself, or deleted it there (`deleted`, or one off the calendar): both agree again. */
+export async function confirmMoved(db: Db, person: Person, id: string, version: number, deleted = false): Promise<ActResult> {
   const post = await getPost(db, id);
   if (!post || !substackStill(post) || post.bufferFor! <= new Date()) return { ok: false, error: CHANGED };
-  // Removed there: an approved post like any other, the button may put it back on Substack later.
-  return act(db, person, id, version, ["scheduled"], { bufferFor: null, ...(!post.scheduledFor && { onSubstack: false }) });
+  // Deleted there: an approved post like any other, the button sends it through Buffer from now on.
+  return act(db, person, id, version, ["scheduled"], { bufferFor: null, ...((deleted || !post.scheduledFor) && { onSubstack: false }) });
 }
 
 /** Substack published by itself the ones scheduled there, once their time has passed. Returns how many. */
