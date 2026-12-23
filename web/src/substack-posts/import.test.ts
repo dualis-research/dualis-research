@@ -3,7 +3,7 @@ import type { Db } from "@/db/types";
 import { testDb } from "@/test/db";
 import { substackStill, toSend } from "./compose";
 import { type ImportedPost, importPosts } from "./import";
-import { approvePost, confirmMoved, givePicture, judgePost, listPosts, markOut, type Person, placePosts, unschedulePost } from "./posts";
+import { approvePost, confirmMoved, givePicture, judgePost, listPosts, markOut, type Person, placePosts, postFile, unschedulePost } from "./posts";
 
 let db: Db;
 let close: () => Promise<void>;
@@ -16,10 +16,10 @@ const base: ImportedPost = { key: "copper", title: "Copper", kind: "chart", them
 const all = () => listPosts(db, ["draft", "disliked", "liked", "scheduled", "posted"]);
 
 it("brings each post in once and leaves what was changed since", async () => {
-  expect(await importPosts(db, [base, { ...base, key: "gas" }])).toBe(2);
+  expect(await importPosts(db, [base, { ...base, key: "gas" }])).toEqual({ added: 2, pictures: 0 });
   const [first] = await all();
   await judgePost(db, thierry, first!.id, 1, "disliked");
-  expect(await importPosts(db, [base, { ...base, key: "gas" }, { ...base, key: "oil" }])).toBe(1);
+  expect(await importPosts(db, [base, { ...base, key: "gas" }, { ...base, key: "oil" }])).toEqual({ added: 1, pictures: 0 });
   expect((await all()).map((p) => p.status).sort()).toEqual(["disliked", "draft", "draft"]);
 });
 
@@ -78,6 +78,18 @@ it("a post removed from Substack by hand is written and approved again like any 
   const [p] = await all();
   expect(await unschedulePost(db, thierry, p!.id, 1)).toEqual({ ok: true });
   expect((await all())[0]).toMatchObject({ status: "liked", onSubstack: false, scheduledFor: null });
+});
+
+it("gives a post already there its picture, and leaves one that has a picture or is approved", async () => {
+  const other = new Uint8Array([...PNG, 4]);
+  await importPosts(db, [base, { ...base, key: "gas", file: PNG }, { ...base, key: "card", kind: "book", status: "liked" }]);
+  const card = (await all()).find((p) => p.pictureName === "card")!;
+  expect(await approvePost(db, thierry, card.id, 1, "Text.")).toEqual({ ok: true });
+  expect(await importPosts(db, [{ ...base, note: "Changed.", file: other }, { ...base, key: "gas", file: other }, { ...base, key: "card", file: other }])).toEqual({ added: 0, pictures: 1 });
+  const posts = Object.fromEntries((await all()).map((p) => [p.pictureName, p]));
+  expect(posts.copper).toMatchObject({ picture: true, note: "Copper is up.", status: "draft" });
+  expect((await postFile(db, posts.gas!.id))!.file.length).toBe(PNG.length);
+  expect(posts.card).toMatchObject({ picture: false, status: "scheduled" });
 });
 
 it("once a person removed it from Substack, a post taken off the calendar is the button's to send again", async () => {
