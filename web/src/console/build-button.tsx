@@ -6,7 +6,7 @@ import { useState, useTransition } from "react";
 import type { BuildStatus } from "@/db/schema/builds";
 import { requestBuildAction } from "./build-actions";
 
-export type LatestBuild = { status: BuildStatus; note: string | null; modelUrl: string | null; reportUrl: string | null; day: string } | null;
+export type LatestBuild = { status: BuildStatus; note: string | null; day: string } | null;
 
 const BADGE: Record<BuildStatus, { label: string; variant: "neutral" | "warning" | "success" | "error" }> = {
   queued: { label: "Queued", variant: "neutral" },
@@ -17,7 +17,7 @@ const BADGE: Record<BuildStatus, { label: string; variant: "neutral" | "warning"
   skipped: { label: "Not needed", variant: "neutral" },
 };
 
-type ResultsFile = { title: string | null; url: string } | null;
+type Document = { title: string | null; url: string } | null;
 
 /** One file link of the row. */
 function FileLink({ href, children }: { href: string; children: string }) {
@@ -30,10 +30,11 @@ function FileLink({ href, children }: { href: string; children: string }) {
 
 /**
  * « Build model & IC report » (Antoine 2026-12-21, pending Thierry's OK): the button, the latest request, its files.
- * After results, only the links: the updated model and « Latest - FY2026 » beside the IC report, never a status line
+ * Then the links only: the company's one model at its latest version (`/api/model/<symbol>`, found when clicked: he saves
+ * new versions himself), the IC report, « Latest - FY2026 », never a status line after results
  * (Thierry 2026-12-23: « what is all this text… i just want Latest - FY2026 ↗ next to ic report »).
  */
-export function BuildButton({ symbol, latest, paused, updated, document }: { symbol: string; latest: LatestBuild; paused: boolean; updated: ResultsFile; document: ResultsFile }) {
+export function BuildButton({ symbol, latest, paused, model, report, document }: { symbol: string; latest: LatestBuild; paused: boolean; model: boolean; report: Document; document: Document }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
@@ -65,9 +66,8 @@ export function BuildButton({ symbol, latest, paused, updated, document }: { sym
         </Badge>
       )}
       {latest?.status === "queued" && paused && <span className="text-kumo-subtle">Builds are paused for now</span>}
-      {latest?.modelUrl && <FileLink href={latest.modelUrl}>Model</FileLink>}
-      {updated && <FileLink href={updated.url}>Updated model</FileLink>}
-      {latest?.reportUrl && <FileLink href={latest.reportUrl}>IC report</FileLink>}
+      {model && <FileLink href={`/api/model/${encodeURIComponent(symbol)}`}>Model</FileLink>}
+      {report && <FileLink href={report.url}>IC report</FileLink>}
       {document && <FileLink href={document.url}>{(document.title ?? "Latest").replace("Latest update", "Latest")}</FileLink>}
       {latest?.note && (latest.status === "failed" || latest.status === "needs_review") && <span className="text-kumo-subtle">{latest.note}</span>}
       {error && <span className="text-kumo-danger">{error}</span>}

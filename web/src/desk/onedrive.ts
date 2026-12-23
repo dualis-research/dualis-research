@@ -13,7 +13,7 @@ export const outputNames = (symbol: string, date: string) => ({
 });
 
 export const XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
-const DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+export const DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 
 export type DriveLike = Pick<Drive, "item" | "children" | "ensureFolder" | "uploadNew">;
 
@@ -53,20 +53,20 @@ export async function saveBuild(
   db: Db,
   drive: DriveLike,
   o: { symbol: string; date: string; model?: Uint8Array | null; report?: Uint8Array | null },
-): Promise<{ modelUrl: string | null; reportUrl: string | null }> {
+): Promise<{ modelUrl: string | null; modelItemId: string | null; reportUrl: string | null }> {
   const root = await connectedRoot(db);
   if (!root) throw new Error("OneDrive is not connected (Settings > OneDrive: sign in and pick the research folder)");
   const folderId = await companyFolderId(db, drive, root.itemId, o.symbol);
   const names = outputNames(o.symbol, o.date);
-  let modelUrl: string | null = null;
+  let model: DriveItem | null = null;
   let reportUrl: string | null = null;
   if (o.model) {
     const { item } = await drive.ensureFolder(folderId, "Model");
-    modelUrl = (await uploadFresh(drive, item.id, names.model, o.model, XLSX)).webUrl ?? null;
+    model = await uploadFresh(drive, item.id, names.model, o.model, XLSX);
   }
   if (o.report) {
     const { item } = await drive.ensureFolder(folderId, "Report");
     reportUrl = (await uploadFresh(drive, item.id, names.report, o.report, DOCX)).webUrl ?? null;
   }
-  return { modelUrl, reportUrl };
+  return { modelUrl: model?.webUrl ?? null, modelItemId: model?.id ?? null, reportUrl };
 }

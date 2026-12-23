@@ -1,21 +1,22 @@
 import { connectedRoot } from "@/collectors/dimensions/onedrive/shared";
-import { buildsAllowed, documentsAllowed, modelUpdatesAllowed } from "@/collectors/freeze";
+import { buildsAllowed, documentsAllowed, modelUpdatesAllowed, refreshAllowed } from "@/collectors/freeze";
 import { connectNode } from "@/db/node";
 import { accessToken } from "@/onedrive/auth";
 import { Drive } from "@/onedrive/graph";
 import { buildRequest, deskEnv } from "./build";
 import { saveBuild } from "./onedrive";
+import { refreshRequest } from "./refresh";
 import { resultsRequest } from "./results";
 import { runOnce } from "./runner";
 import { updateRequest } from "./update";
 import type { BuildKind } from "@/db/schema/builds";
 
 /**
- * pnpm desk: one poll of the « Build model & IC report » and after-results (model update, « Latest update » document) queue (server timer `dualis-desk.timer`, every 10 minutes;
+ * pnpm desk: one poll of the « Build model & IC report » and after-results (model update, « Latest update » document, IC report refresh) queue (server timer `dualis-desk.timer`, every 10 minutes;
  * one build at a time, the timer's lock skips a poll while one runs). Does nothing while builds are off (freeze.ts).
  */
 async function main() {
-  const kinds: BuildKind[] = [...(buildsAllowed() ? (["build"] as const) : []), ...(modelUpdatesAllowed() ? (["update"] as const) : []), ...(documentsAllowed() ? (["results"] as const) : [])];
+  const kinds: BuildKind[] = [...(buildsAllowed() ? (["build"] as const) : []), ...(modelUpdatesAllowed() ? (["update"] as const) : []), ...(documentsAllowed() ? (["results"] as const) : []), ...(refreshAllowed() ? (["refresh"] as const) : [])];
   if (!kinds.length) {
     console.log("[desk] builds and model updates are off (collectors/freeze.ts): nothing run");
     return;
@@ -27,14 +28,15 @@ async function main() {
       allowed: true,
       kinds,
       build: async (req) => {
-        console.log(`[desk] ${{ build: "building", update: "updating the model of", results: "writing the latest update of" }[req.kind]} ${req.symbol} (request ${req.id})`);
+        console.log(`[desk] ${{ build: "building", update: "updating the model of", results: "writing the latest update of", refresh: "refreshing the IC report of" }[req.kind]} ${req.symbol} (request ${req.id})`);
         // Checked first: hours of building for files that cannot be saved are wasted.
         if (!(await connectedRoot(db))) return { status: "failed", note: "OneDrive is not connected (Settings > OneDrive: sign in and pick the research folder)" };
         // A fresh sign-in per use: a build outlives an access token.
         const connect = async () => new Drive(await accessToken(db, process.env, fetch), fetch);
         if (req.kind === "update") return updateRequest(db, env, req, connect);
         if (req.kind === "results") return resultsRequest(db, env, req, connect);
-        return buildRequest(db, env, req, async (o) => saveBuild(db, await connect(), o));
+        if (req.kind === "refresh") return refreshRequest(db, env, req, connect);
+        return buildRequest(db, env, req, connect, async (o) => saveBuild(db, await connect(), o));
       },
     });
     console.log(`[desk] ${status}`);

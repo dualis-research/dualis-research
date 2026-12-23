@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { allowedWhileFrozen, COMPUTE_FROZEN, EARNINGS_SAVES_ON, EARNINGS_TRIAL, documentsAllowed, documentTrial, earningsSavesAllowed, earningsTrial, MODEL_UPDATES_ON, modelUpdatesAllowed, DATA_REFRESH, WEBSITE_SYNC } from "./freeze";
+import { allowedWhileFrozen, COMPUTE_FROZEN, EARNINGS_SAVES_ON, EARNINGS_TRIAL, documentsAllowed, documentTrial, earningsSavesAllowed, earningsTrial, MODEL_UPDATES_ON, modelUpdatesAllowed, refreshAllowed, DATA_REFRESH, WEBSITE_SYNC } from "./freeze";
 import { dimensionsFor, withEarningsSaves } from "./registry";
 
 const run = (arg: string, frozen?: boolean) => allowedWhileFrozen(dimensionsFor(arg), frozen).map((d) => d.name);
@@ -59,15 +59,16 @@ describe("compute freeze (Thierry 2026-12-19; the website sync let through, Thie
     expect(modelUpdatesAllowed({ saves: true, updates: true })).toBe(true);
   });
 
-  it("the one try is Miraial (Thierry 2026-12-23), and ends when a general switch turns on", () => {
-    expect(EARNINGS_TRIAL).toBe("4238.T");
-    expect([earningsTrial(), earningsSavesAllowed(), modelUpdatesAllowed()]).toEqual(["4238.T", true, true]);
-    expect(earningsTrial({ saves: true })).toBeNull();
+  it("no try is under way (Miraial was the last, Thierry 2026-12-23); one ends when a general switch turns on", () => {
+    expect([EARNINGS_TRIAL, earningsSavesAllowed(), modelUpdatesAllowed(), documentsAllowed(), refreshAllowed()]).toEqual([null, false, false, false, false]);
+    expect([earningsTrial({ trial: "MNRO" }), earningsSavesAllowed({ trial: "MNRO" }), modelUpdatesAllowed({ trial: "MNRO" })]).toEqual(["MNRO", true, true]);
+    expect(earningsTrial({ saves: true, trial: "MNRO" })).toBeNull();
     expect([earningsSavesAllowed({ trial: null }), modelUpdatesAllowed({ trial: null })]).toEqual([false, false]);
   });
 
-  it("the « Latest update » document has its own one try, Miraial (Thierry 2026-12-23)", () => {
-    expect([documentTrial(), documentsAllowed()]).toEqual(["4238.T", true]);
+  it("the « Latest update » document and the refreshed IC report each have their own one try", () => {
+    expect([documentTrial({ document: "MNRO" }), documentsAllowed({ document: "MNRO" }), refreshAllowed({ trial: "MNRO" })]).toEqual(["MNRO", true, true]);
+    expect([refreshAllowed({ saves: true, updates: true }), refreshAllowed({ saves: true })]).toEqual([true, false]);
     expect(documentsAllowed({ document: null })).toBe(false);
     expect([documentTrial({ saves: true, updates: true }), documentsAllowed({ saves: true, updates: true })]).toEqual([null, true]);
     expect(documentsAllowed({ saves: true })).toBe(false);

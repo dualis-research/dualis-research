@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { buildRequests } from "@/db/schema/builds";
+import { type BuildKind, buildRequests } from "@/db/schema/builds";
 import type { Db } from "@/db/types";
 import { testDb } from "@/test/db";
 import { buildsAllowed, COMPUTE_FROZEN } from "@/collectors/freeze";
-import { claimNext, finishBuild, latestBuild, requestBuild } from "./requests";
+import { claimNext, finishBuild, latestBuild, requestAfterResults, requestBuild } from "./requests";
 import { runOnce } from "./runner";
 
 let db: Db;
@@ -73,5 +73,29 @@ describe("the build gate", () => {
     expect((await latestBuild(db, "QMCO"))?.status).toBe("queued");
     expect(await runOnce(db, { allowed: true, build: async () => { throw new Error("boom"); } })).toBe("failed");
     expect((await latestBuild(db, "QMCO"))).toMatchObject({ status: "failed", note: "boom" });
+  });
+});
+
+describe("the order after results", () => {
+  it("the document waits for the model, the IC report for both; other tickers do not", async () => {
+    for (const kind of ["refresh", "results", "update"] as const) await requestAfterResults(db, "MNRO", kind);
+    await requestAfterResults(db, "QMCO", "results");
+    const all: BuildKind[] = ["update", "results", "refresh"];
+    const take = async () => (await claimNext(db, all))!;
+    const update = await take();
+    expect([update.symbol, update.kind]).toEqual(["MNRO", "update"]);
+    // still building: only the other ticker's document can start
+    expect((await take()).symbol).toBe("QMCO");
+    expect(await claimNext(db, all)).toBeNull();
+    // back in the queue (a Claude limit): still first
+    await finishBuild(db, update.id, { status: "queued" });
+    const again = await take();
+    expect(again.kind).toBe("update");
+    await finishBuild(db, again.id, { status: "failed" });
+    const results = await take();
+    expect(results.kind).toBe("results");
+    // the server stopped under it a day ago: it holds nothing back
+    await db.update(buildRequests).set({ requestedAt: new Date(Date.now() - 2 * 86_400_000) });
+    expect((await take()).kind).toBe("refresh");
   });
 });
