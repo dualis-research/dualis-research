@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import { SUBSTACK_POST_KINDS, type SubstackPostKind, type SubstackPostStatus, substackPosts } from "@/db/schema/substack-posts";
 import type { Db } from "@/db/types";
 import { compose, missing } from "./compose";
@@ -25,6 +25,8 @@ const shown = {
   theme: substackPosts.theme,
   link: substackPosts.link,
   picture: sql<boolean>`${substackPosts.file} is not null`,
+  pictureName: substackPosts.pictureName,
+  onSubstack: substackPosts.onSubstack,
   status: substackPosts.status,
   note: substackPosts.note,
   version: substackPosts.version,
@@ -106,6 +108,23 @@ export async function addPost(
   return { ok: true, id: row!.id };
 }
 
+const WRITABLE: SubstackPostStatus[] = ["draft", "disliked", "liked"];
+/** « capex (1).PNG » -> « capex »: how a file finds the post that waits for it. */
+const pictureKey = (name: string) => name.replace(/\.[a-z0-9]+$/i, "").replace(/\s*\(\d+\)$/, "").trim().toLowerCase();
+
+/** Gives its picture to a post that has none: the one named `id`, else the one waiting for a file of this name. Null = no such post. */
+export async function givePicture(db: Db, person: Person, o: { id: string } | { fileName: string }, file: Uint8Array): Promise<{ ok: true; id: string } | { ok: false; error: string } | null> {
+  if (file.length > MAX_FILE_BYTES) return { ok: false, error: "The picture is over 8 MB, the most a Substack Note takes." };
+  const mime = imageMime(file);
+  if (!mime) return { ok: false, error: "Only PNG, JPG and WebP pictures can be uploaded." };
+  const [row] = await db
+    .update(substackPosts)
+    .set({ file: Buffer.from(file), mime, version: sql`${substackPosts.version} + 1`, updatedBy: person.userId, updatedAt: sql`now()` })
+    .where(and("id" in o ? eq(substackPosts.id, o.id) : eq(substackPosts.pictureName, pictureKey(o.fileName)), isNull(substackPosts.file), inArray(substackPosts.status, WRITABLE)))
+    .returning({ id: substackPosts.id });
+  return row ? { ok: true, id: row.id } : null;
+}
+
 const tooLong = (note: string) => `The note is too long: ${note.length} characters, ${MAX_NOTE_CHARS} at most.`;
 const CHANGED = "Someone changed this post since you opened it. Copy your text if you typed any, then reload the page.";
 const APPROVER_ONLY = "Only Thierry can do this.";
@@ -165,7 +184,7 @@ export async function placePosts(db: Db, person: Person, moves: Move[]): Promise
           .update(substackPosts)
           .set({ scheduledFor: m.at, version: sql`${substackPosts.version} + 1`, updatedBy: person.userId, updatedAt: sql`now()` })
           // One whose time in Buffer has passed is already out.
-          .where(and(eq(substackPosts.id, m.id), eq(substackPosts.version, m.version), eq(substackPosts.status, "scheduled"), or(isNull(substackPosts.bufferFor), gt(substackPosts.bufferFor, sql`now()`))))
+          .where(and(eq(substackPosts.id, m.id), eq(substackPosts.version, m.version), eq(substackPosts.status, "scheduled"), eq(substackPosts.onSubstack, false), or(isNull(substackPosts.bufferFor), gt(substackPosts.bufferFor, sql`now()`))))
           .returning({ id: substackPosts.id });
         if (!rows.length) throw new Changed();
       }
@@ -182,7 +201,17 @@ class Changed extends Error {}
 export async function unschedulePost(db: Db, person: Person, id: string, version: number): Promise<ActResult> {
   const post = await getPost(db, id);
   if (post?.bufferId) return { ok: false, error: "This post is scheduled on Substack: it must be taken off there first." };
-  return act(db, person, id, version, ["scheduled"], { status: "liked", scheduledFor: null, bufferFor: null, bufferClaimedAt: null, bufferError: null });
+  return act(db, person, id, version, ["scheduled"], { status: "liked", scheduledFor: null, onSubstack: false, bufferFor: null, bufferClaimedAt: null, bufferError: null });
+}
+
+/** Substack published by itself the ones scheduled there, once their time has passed. Returns how many. */
+export async function markOut(db: Db, now = new Date()): Promise<number> {
+  const rows = await db
+    .update(substackPosts)
+    .set({ status: "posted", version: sql`${substackPosts.version} + 1`, updatedAt: now })
+    .where(and(eq(substackPosts.status, "scheduled"), eq(substackPosts.onSubstack, true), lte(substackPosts.scheduledFor, now)))
+    .returning({ id: substackPosts.id });
+  return rows.length;
 }
 
 /** A post someone published in Substack by hand. */

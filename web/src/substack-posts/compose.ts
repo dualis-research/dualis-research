@@ -22,11 +22,11 @@ export function missing(p: Composed): string | null {
   return null;
 }
 
-type Sendable = { kind: SubstackPostKind; status: string; scheduledFor: Date | null; bufferId: string | null; bufferFor: Date | null };
+type Sendable = { kind: SubstackPostKind; status: string; scheduledFor: Date | null; bufferId: string | null; bufferFor: Date | null; onSubstack: boolean };
 
 /** What the button has to do for this post: put it on Substack, move it there, take it off, or nothing. */
 export function toSend(p: Sendable, now: Date): "create" | "move" | "remove" | null {
-  if (p.status !== "scheduled" || byHand(p.kind)) return null;
+  if (p.status !== "scheduled" || p.onSubstack || byHand(p.kind)) return null;
   // Its time in Buffer has passed: it is out (or failed), there is nothing left to move.
   if (p.bufferId && (!p.bufferFor || p.bufferFor <= now)) return null;
   if (p.bufferId && !p.scheduledFor) return "remove";

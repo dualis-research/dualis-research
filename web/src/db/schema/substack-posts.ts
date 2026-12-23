@@ -1,4 +1,4 @@
-import { customType, index, integer, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { boolean, customType, index, integer, text, timestamp, uuid } from "drizzle-orm/pg-core";
 import { app } from "./app";
 
 const bytea = customType<{ data: Buffer; driverData: Buffer | Uint8Array | string }>({
@@ -32,6 +32,10 @@ export const substackPosts = app.table(
     file: bytea("file"),
     mime: text("mime"),
     status: text("status").$type<SubstackPostStatus>().notNull().default("draft"),
+    /** The picture file a post brought in without its picture waits for (« capex » = capex.png): an upload of that name lands on it. */
+    pictureName: text("picture_name").unique(),
+    /** Scheduled in Substack's own composer, not from here: shown on the calendar, never sent, moved or shuffled. */
+    onSubstack: boolean("on_substack").notNull().default(false),
     note: text("note").notNull().default(""),
     /** Goes up on every change of the note or the status: an act made on an older version is refused, never applied over someone else's. */
     version: integer("version").notNull().default(1),
