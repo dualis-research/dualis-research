@@ -10,6 +10,10 @@ const bytea = customType<{ data: Buffer; driverData: Buffer | Uint8Array | strin
 export const SUBSTACK_POST_STATUSES = ["draft", "disliked", "liked", "scheduled", "posted"] as const;
 export type SubstackPostStatus = (typeof SUBSTACK_POST_STATUSES)[number];
 
+/** What a post is: the weekly mix counts them (`console/substack-calendar.ts`) and two of a kind never follow each other. */
+export const SUBSTACK_POST_KINDS = ["chart", "quote", "meme", "correlation", "book", "restack", "article"] as const;
+export type SubstackPostKind = (typeof SUBSTACK_POST_KINDS)[number];
+
 /**
  * « Substack posts » (Thierry 2026-12-23): a chart proposed for a Substack Note, from its upload to its post, one row.
  * Not `content_drafts` (Claude's drafts from an Idea): these charts and notes are written by people, in the console.
@@ -19,13 +23,26 @@ export const substackPosts = app.table(
   {
     id: uuid("id").primaryKey().defaultRandom(),
     title: text("title").notNull(),
-    file: bytea("file").notNull(),
-    mime: text("mime").notNull(),
+    kind: text("kind").$type<SubstackPostKind>().notNull().default("chart"),
+    /** « Rates », « Energy »… or empty: two posts of the same theme never follow each other. */
+    theme: text("theme").notNull().default(""),
+    /** The long article, the post to restack, the book's page. */
+    link: text("link").notNull().default(""),
+    /** Null = a post without a picture (a restack, an article's link). */
+    file: bytea("file"),
+    mime: text("mime"),
     status: text("status").$type<SubstackPostStatus>().notNull().default("draft"),
     note: text("note").notNull().default(""),
     /** Goes up on every change of the note or the status: an act made on an older version is refused, never applied over someone else's. */
     version: integer("version").notNull().default(1),
+    /** Its place on the calendar; null once approved = waiting to be placed. */
     scheduledFor: timestamp("scheduled_for", { withTimezone: true }),
+    /** The Buffer post that puts it on Substack, and the time Buffer holds: another `scheduledFor` = moved since, to send again. */
+    bufferId: text("buffer_id"),
+    bufferFor: timestamp("buffer_for", { withTimezone: true }),
+    /** Set just before the post is created in Buffer: still set with no `bufferId` = Buffer never confirmed, never created twice on its own. */
+    bufferClaimedAt: timestamp("buffer_claimed_at", { withTimezone: true }),
+    bufferError: text("buffer_error"),
     /** Clerk user ids, and the name shown beside the chart. */
     uploadedBy: text("uploaded_by").notNull(),
     uploadedByName: text("uploaded_by_name").notNull(),

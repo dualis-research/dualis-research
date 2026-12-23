@@ -1,8 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { localInput, nextSlot } from "@/console/substack-posts-slots";
 import type { Db } from "@/db/types";
 import { testDb } from "@/test/db";
-import { addPost, approvePost, countPosts, judgePost, listPosts, markPosted, MAX_FILE_BYTES, type Person, postFile, saveNote, titleFromFile, unschedulePost } from "./posts";
+import { addPost, approvePost, countPosts, judgePost, listPosts, markPosted, MAX_FILE_BYTES, type Person, placePosts, postFile, saveDetails, saveNote, titleFromFile, unschedulePost } from "./posts";
 
 let db: Db;
 let close: () => Promise<void>;
@@ -29,9 +28,11 @@ describe("Substack posts", () => {
     expect(await saveNote(db, writer, id, 2, " Copper is up. ")).toEqual({ ok: true });
     expect((await post(id)).note).toBe("Copper is up.");
     const when = tomorrow();
-    expect(await approvePost(db, thierry, id, 3, "Copper is up 4%.", when)).toEqual({ ok: true });
+    expect(await approvePost(db, thierry, id, 3, "Copper is up 4%.")).toEqual({ ok: true });
+    expect(await post(id)).toMatchObject({ status: "scheduled", scheduledFor: null });
+    expect(await placePosts(db, writer, [{ id, version: 4, at: when }])).toEqual({ ok: true });
     expect(await post(id)).toMatchObject({ status: "scheduled", note: "Copper is up 4%.", scheduledFor: when });
-    expect(await markPosted(db, writer, id, 4)).toEqual({ ok: true });
+    expect(await markPosted(db, writer, id, 5)).toEqual({ ok: true });
     expect(await countPosts(db)).toEqual({ draft: 0, disliked: 0, liked: 0, scheduled: 0, posted: 1 });
   });
 
@@ -39,7 +40,7 @@ describe("Substack posts", () => {
     const id = await upload();
     expect((await judgePost(db, writer, id, 1, "liked")).ok).toBe(false);
     await judgePost(db, thierry, id, 1, "liked");
-    expect((await approvePost(db, writer, id, 2, "Text.", tomorrow())).ok).toBe(false);
+    expect((await approvePost(db, writer, id, 2, "Text.")).ok).toBe(false);
     expect((await post(id)).status).toBe("liked");
   });
 
@@ -48,16 +49,15 @@ describe("Substack posts", () => {
     await judgePost(db, thierry, id, 1, "liked");
     await saveNote(db, writer, id, 2, "New text.");
     expect((await saveNote(db, writer, id, 2, "Other text.")).ok).toBe(false);
-    expect((await approvePost(db, thierry, id, 2, "Old text.", tomorrow())).ok).toBe(false);
+    expect((await approvePost(db, thierry, id, 2, "Old text.")).ok).toBe(false);
     expect(await post(id)).toMatchObject({ status: "liked", note: "New text." });
   });
 
   it("an approved note cannot be edited until it is unscheduled", async () => {
     const id = await upload();
     await judgePost(db, thierry, id, 1, "liked");
-    expect((await approvePost(db, thierry, id, 2, "  ", tomorrow())).ok).toBe(false);
-    expect((await approvePost(db, thierry, id, 2, "Text.", new Date(Date.now() - 1000))).ok).toBe(false);
-    await approvePost(db, thierry, id, 2, "Text.", tomorrow());
+    expect((await approvePost(db, thierry, id, 2, "  ")).ok).toBe(false);
+    await approvePost(db, thierry, id, 2, "Text.");
     expect((await saveNote(db, writer, id, 3, "Sneaky.")).ok).toBe(false);
     expect(await unschedulePost(db, writer, id, 3)).toEqual({ ok: true });
     expect(await post(id)).toMatchObject({ status: "liked", note: "Text.", scheduledFor: null });
@@ -76,9 +76,28 @@ describe("Substack posts", () => {
     expect(titleFromFile("us-10y_yield.png")).toBe("us 10y yield");
   });
 
-  it("proposes the next free slot of the day, else the next day's first", () => {
-    const now = new Date(2026, 11, 23, 10, 0);
-    expect(localInput(nextSlot([], now))).toBe("2026-12-23T11:30");
-    expect(localInput(nextSlot([new Date(2026, 11, 23, 11, 30), new Date(2026, 11, 23, 14, 0)], now))).toBe("2026-12-24T09:00");
+  it("moves several posts together or not at all, never into the past", async () => {
+    const [a, b] = [await upload("A"), await upload("B")];
+    for (const id of [a, b]) {
+      await judgePost(db, thierry, id, 1, "liked");
+      await approvePost(db, thierry, id, 2, "Text.");
+    }
+    const at = tomorrow();
+    expect((await placePosts(db, writer, [{ id: a, version: 3, at }, { id: b, version: 2, at }])).ok).toBe(false);
+    expect((await post(a)).scheduledFor).toBeNull();
+    expect((await placePosts(db, writer, [{ id: a, version: 3, at: new Date(Date.now() - 1000) }])).ok).toBe(false);
+    expect(await placePosts(db, writer, [{ id: a, version: 3, at }, { id: b, version: 3, at }])).toEqual({ ok: true });
+  });
+
+  it("takes restacks and articles by their link, without a picture; a chart needs one", async () => {
+    const add = (o: object) => addPost(db, writer, { title: "x", file: null, ...o });
+    expect((await add({ kind: "chart" })).ok).toBe(false);
+    expect((await add({ kind: "restack" })).ok).toBe(false);
+    expect((await add({ kind: "restack", link: "javascript:alert(1)" })).ok).toBe(false);
+    const r = await add({ kind: "restack", link: "https://example.com/p/a" });
+    if (!r.ok) throw new Error(r.error);
+    expect(await postFile(db, r.id)).toBeNull();
+    expect(await saveDetails(db, writer, r.id, 1, { kind: "article", theme: " Rates ", link: "https://example.com/p/b" })).toEqual({ ok: true });
+    expect(await post(r.id)).toMatchObject({ kind: "article", theme: "Rates", picture: false });
   });
 });

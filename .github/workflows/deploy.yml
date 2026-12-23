@@ -35,6 +35,8 @@ jobs:
       ONEDRIVE_TOKEN_KEY: ${{ secrets.ONEDRIVE_TOKEN_KEY }}
       # Seals the Claude connector's OAuth codes and tokens (web/src/connector/oauth.ts).
       MCP_OAUTH_KEY: ${{ secrets.MCP_OAUTH_KEY }}
+      # Optional: until Thierry connects Buffer, the Substack posts calendar works and its Substack button waits.
+      BUFFER_API_KEY: ${{ secrets.BUFFER_API_KEY }}
       # The collector runs on the same server (web/deploy/collector/README.md): its secrets travel with the build as
       # collector.env. The Claude login made on the server itself (claude.env there) wins over CLAUDE_OAUTH_TOKEN.
       FMP_API_KEY: ${{ secrets.FMP_API_KEY }}
@@ -94,6 +96,7 @@ jobs:
             printf 'NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=%s\n' "$NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY"
             printf 'AZURE_CLIENT_ID=%s\nAZURE_TENANT_ID=%s\nONEDRIVE_TOKEN_KEY=%s\n' "$AZURE_CLIENT_ID" "$AZURE_TENANT_ID" "$ONEDRIVE_TOKEN_KEY"
             printf 'MCP_OAUTH_KEY=%s\n' "$MCP_OAUTH_KEY"
+            if [ -n "$BUFFER_API_KEY" ]; then printf 'BUFFER_API_KEY=%s\n' "$BUFFER_API_KEY"; fi
           } > "$out/console.env"
           # The collector's secrets, one KEY=value per line (docker --env-file): a JSON secret is written on one line.
           LOCAL_DB="$local_db" python3 - "$out/collector.env" <<'PY'

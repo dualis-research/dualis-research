@@ -1,20 +1,23 @@
 "use client";
 
-import { Button, Input, InputArea, Tabs } from "@cloudflare/kumo";
-import { ThumbsDownIcon, ThumbsUpIcon, UploadSimpleIcon } from "@phosphor-icons/react";
+import { Button, Dialog, Input, InputArea, Select, Tabs } from "@cloudflare/kumo";
+import { PlusIcon, ThumbsDownIcon, ThumbsUpIcon, UploadSimpleIcon, XIcon } from "@phosphor-icons/react";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
-import type { ActResult, SubstackPost } from "@/substack-posts/posts";
-import { CopyButton } from "./content-ui";
+import type { SubstackPostKind } from "@/db/schema/substack-posts";
+import type { ActResult, PostDetails, SubstackPost } from "@/substack-posts/posts";
 import { dateFormat } from "./format";
-import { approveAction, judgeAction, markPostedAction, saveNoteAction, unscheduleAction } from "./substack-posts-actions";
-import { localInput, nextSlot } from "./substack-posts-slots";
+import { KIND_LIST, KINDS, THEMES } from "./substack-calendar";
+import { approveAction, judgeAction, saveDetailsAction, saveNoteAction } from "./substack-posts-actions";
 import { VisualZoom } from "./visual-zoom";
 
-/** Draft charts (upload, like, dislike), then Notes (write, approve, schedule). */
-export function SubstackPostsTabs({ drafts, notes }: { drafts: number; notes: number }) {
+const TABS = { drafts: "/substack-posts", notes: "/substack-posts/notes", schedule: "/substack-posts/schedule" } as const;
+
+/** Draft charts (upload, like, dislike), then Notes (write, approve), then Schedule (the calendar). */
+export function SubstackPostsTabs({ drafts, notes, approved }: { drafts: number; notes: number; approved: number }) {
   const router = useRouter();
-  const value = usePathname().startsWith("/substack-posts/notes") ? "notes" : "drafts";
+  const path = usePathname();
+  const value = path.startsWith(TABS.notes) ? "notes" : path.startsWith(TABS.schedule) ? "schedule" : "drafts";
   // Two people work here: pages stay 5 minutes in the browser, so coming back to the tab reads the other's work again.
   useEffect(() => {
     router.refresh();
@@ -26,16 +29,17 @@ export function SubstackPostsTabs({ drafts, notes }: { drafts: number; notes: nu
     <Tabs
       variant="underline"
       value={value}
-      onValueChange={(v) => router.push(v === "drafts" ? "/substack-posts" : "/substack-posts/notes", { scroll: false })}
+      onValueChange={(v) => router.push(TABS[v as keyof typeof TABS], { scroll: false })}
       tabs={[
         { value: "drafts", label: `Draft charts · ${drafts}` },
         { value: "notes", label: `Notes · ${notes}` },
+        { value: "schedule", label: `Schedule · ${approved}` },
       ]}
     />
   );
 }
 
-const Problem = ({ text }: { text: string | null }) =>
+export const Problem = ({ text }: { text: string | null }) =>
   text ? (
     <p role="alert" className="m-0 text-sm whitespace-pre-line text-kumo-danger">
       {text}
@@ -92,7 +96,7 @@ export function UploadCharts() {
 }
 
 /** Runs one act, then reads the page again; a refused one says why and changes nothing. */
-function useAct() {
+export function useAct() {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
@@ -111,9 +115,117 @@ function useAct() {
   return { pending, error, act };
 }
 
-const Picture = ({ post }: { post: SubstackPost }) => (
+const Picture = ({ post }: { post: SubstackPost }) =>
+  post.picture ? (
   <VisualZoom src={`/api/substack-posts/${post.id}`} video={false} whole title={post.title} alt={post.title} downloadHref={`/api/substack-posts/${post.id}?download=1`} />
+  ) : null;
+
+/** The post's link, opened in a new tab. */
+export const PostLink = ({ href }: { href: string }) => (
+  <a href={href} target="_blank" rel="noreferrer" className="text-sm break-all text-kumo-link hover:underline">
+    {href}
+  </a>
 );
+
+const KIND_ITEMS = Object.fromEntries(KIND_LIST.map((k) => [k, KINDS[k].label]));
+const NO_THEME = "none";
+const THEME_ITEMS: Record<string, string> = { [NO_THEME]: "No theme", ...Object.fromEntries(THEMES.map((t) => [t, t])) };
+
+function KindAndTheme({ kind, theme, disabled, onChange }: { kind: SubstackPostKind; theme: string; disabled: boolean; onChange: (d: { kind?: SubstackPostKind; theme?: string }) => void }) {
+  return (
+    <div className="flex flex-wrap gap-2">
+      <Select aria-label="Format" className="w-48" items={KIND_ITEMS} value={kind} disabled={disabled} onValueChange={(v) => v && onChange({ kind: v as SubstackPostKind })} />
+      <Select aria-label="Theme" className="w-40" items={THEME_ITEMS} value={theme || NO_THEME} disabled={disabled} onValueChange={(v) => v && onChange({ theme: v === NO_THEME ? "" : (v as string) })} />
+    </div>
+  );
+}
+
+/** A post's format and theme (saved as picked) and its link: what the shuffle spreads over the week. */
+function Details({ post }: { post: SubstackPost }) {
+  const { pending, error, act } = useAct();
+  const [link, setLink] = useState(post.link);
+  const save = (d: Partial<PostDetails>) => act(() => saveDetailsAction(post.id, post.version, { kind: post.kind, theme: post.theme, link: post.link, ...d }));
+  const linked = post.link !== "" || ["restack", "article", "book"].includes(post.kind);
+  return (
+    <div className="flex flex-col gap-2">
+      <KindAndTheme kind={post.kind} theme={post.theme} disabled={pending} onChange={save} />
+      {linked && (
+        <div className="flex gap-2">
+          <Input className="w-full min-w-0" type="url" aria-label={`Link for ${post.title}`} placeholder="https://" value={link} disabled={pending} onChange={(e) => setLink(e.target.value)} />
+          {link.trim() !== post.link && (
+            <Button variant="secondary" disabled={pending} onClick={() => save({ link })}>
+              Save link
+            </Button>
+          )}
+        </div>
+      )}
+      <Problem text={error} />
+    </div>
+  );
+}
+
+/** A quote, a meme, a book, a restack, an article: one post at a time, with or without a picture. */
+export function AddPost() {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [d, setD] = useState<{ kind: SubstackPostKind; theme: string }>({ kind: "quote", theme: "" });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const submit = async (form: HTMLFormElement) => {
+    setBusy(true);
+    setError(null);
+    const body = new FormData(form);
+    body.set("kind", d.kind);
+    body.set("theme", d.theme);
+    try {
+      const res = await fetch("/api/substack-posts", { method: "POST", body });
+      if (!res.ok) return setError(((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? "Not added, try again.");
+      setOpen(false);
+      router.refresh();
+    } catch {
+      setError("Not added. Check your connection and try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog.Root open={open} onOpenChange={setOpen}>
+      <Dialog.Trigger
+        render={(p) => (
+          <Button {...p} variant="secondary" icon={PlusIcon}>
+            Add post
+          </Button>
+        )}
+      />
+      <Dialog size="lg" className="max-h-[90vh] overflow-y-auto p-6">
+        <form
+          className="flex flex-col gap-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void submit(e.currentTarget);
+          }}
+        >
+          <div className="flex items-center justify-between gap-4">
+            <Dialog.Title className="text-lg font-semibold">Add post</Dialog.Title>
+            <Dialog.Close render={(props) => <Button {...props} variant="secondary" shape="square" icon={<XIcon />} aria-label="Close" />} />
+          </div>
+          <KindAndTheme kind={d.kind} theme={d.theme} disabled={busy} onChange={(c) => setD({ ...d, ...c })} />
+          <Input name="title" label="Title" required maxLength={200} disabled={busy} />
+          <Input name="link" type="url" label="Link" placeholder="https://" required={d.kind === "restack" || d.kind === "article"} disabled={busy} />
+          <InputArea name="note" label={d.kind === "restack" ? "Comment" : "Note"} required={false} rows={5} disabled={busy} />
+          <label className="flex flex-col gap-2 text-sm font-medium text-kumo-default">
+            Picture
+            <input name="file" type="file" accept="image/png,image/jpeg,image/webp" disabled={busy} className="text-sm font-normal text-kumo-subtle file:mr-3 file:rounded-md file:border-0 file:bg-kumo-tint file:px-3 file:py-2 file:text-sm file:font-medium file:text-kumo-default" />
+          </label>
+          <Problem text={error} />
+          <Button type="submit" variant="primary" className="self-end" loading={busy} disabled={busy}>
+            Add post
+          </Button>
+        </form>
+      </Dialog>
+    </Dialog.Root>
+  );
+}
 
 const CARD = "rounded-lg bg-kumo-base p-4 ring-1 ring-kumo-hairline";
 const uploaded = (p: SubstackPost) => `${p.uploadedByName}, ${dateFormat("en-GB", { day: "numeric", month: "short", timeZone: "UTC" }).format(p.uploadedAt)}`;
@@ -129,6 +241,7 @@ export function DraftChart({ post, approver }: { post: SubstackPost; approver: b
         <h2 className="m-0 text-base font-medium break-words text-kumo-strong">{post.title}</h2>
         <p className="m-0 text-sm text-kumo-subtle">{uploaded(post)}</p>
       </div>
+      <Details key={post.version} post={post} />
       {post.note && <p className="m-0 line-clamp-4 text-sm break-words whitespace-pre-wrap text-kumo-default">{post.note}</p>}
       {approver && (
         <div className="mt-auto flex flex-wrap gap-2">
@@ -151,34 +264,28 @@ export function DraftChart({ post, approver }: { post: SubstackPost; approver: b
   );
 }
 
-/** A liked chart: anyone writes its note, Thierry approves it with its time. */
-export function NoteEditor({ post, approver, taken }: { post: SubstackPost; approver: boolean; taken: Date[] }) {
+/** A liked post: anyone writes its note, Thierry approves it, then it waits for its place on the calendar. */
+export function NoteEditor({ post, approver }: { post: SubstackPost; approver: boolean }) {
   const { pending, error, act } = useAct();
   /** The open edit and the version it started from; null = showing what is saved. A refresh never drops typed words. */
   const [edit, setEdit] = useState<{ text: string; version: number } | null>(null);
-  /** Set in the browser only: the server does not know the reader's time zone. */
-  const [when, setWhen] = useState("");
-  const picked = useRef(false);
-  const takenKey = taken.map((d) => d.getTime()).join();
-  useEffect(() => {
-    if (!picked.current) setWhen(localInput(nextSlot(takenKey ? takenKey.split(",").map((t) => new Date(Number(t))) : [], new Date())));
-  }, [takenKey]);
   const text = edit?.text ?? post.note;
   const version = edit?.version ?? post.version;
   const changed = edit !== null && edit.text.trim() !== post.note;
 
   return (
-    <article className={`${CARD} grid gap-5 md:grid-cols-[minmax(0,360px)_minmax(0,1fr)]`}>
+    <article className={`${CARD} grid gap-5 ${post.picture ? "md:grid-cols-[minmax(0,360px)_minmax(0,1fr)]" : ""}`}>
       <Picture post={post} />
       <div className="flex min-w-0 flex-col gap-3">
         <div className="flex flex-col gap-0.5">
           <h2 className="m-0 text-base font-medium break-words text-kumo-strong">{post.title}</h2>
           <p className="m-0 text-sm text-kumo-subtle">{uploaded(post)}</p>
         </div>
+        <Details key={post.version} post={post} />
         <InputArea
           className="w-full"
           aria-label={`Note for ${post.title}`}
-          placeholder="Write the note"
+          placeholder={post.kind === "restack" ? "Write the comment" : "Write the note"}
           rows={6}
           value={text}
           disabled={pending}
@@ -190,18 +297,8 @@ export function NoteEditor({ post, approver, taken }: { post: SubstackPost; appr
           </Button>
           {approver && (
             <>
-              <Input
-                type="datetime-local"
-                aria-label={`Time to post ${post.title}`}
-                value={when}
-                disabled={pending}
-                onChange={(e) => {
-                  picked.current = true;
-                  setWhen(e.target.value);
-                }}
-              />
-              <Button variant="primary" disabled={pending || !text.trim() || !when} onClick={() => act(() => approveAction(post.id, version, text, new Date(when).toISOString()), () => setEdit(null))}>
-                Approve and schedule
+              <Button variant="primary" disabled={pending} onClick={() => act(() => approveAction(post.id, version, text), () => setEdit(null))}>
+                Approve
               </Button>
               <Button variant="ghost" disabled={pending || changed} onClick={() => act(() => judgeAction(post.id, version, "draft"))}>
                 Back to draft charts
@@ -223,11 +320,10 @@ function LocalTime({ at }: { at: Date }) {
   return <time dateTime={at.toISOString()}>{label}</time>;
 }
 
-/** An approved note: ready to put in Substack's own scheduler, then marked posted. */
-export function ScheduledPost({ post }: { post: SubstackPost }) {
-  const { pending, error, act } = useAct();
+/** A note that is out. */
+export function PostedNote({ post }: { post: SubstackPost }) {
   return (
-    <article className={`${CARD} grid gap-5 md:grid-cols-[minmax(0,360px)_minmax(0,1fr)]`}>
+    <article className={`${CARD} grid gap-5 ${post.picture ? "md:grid-cols-[minmax(0,360px)_minmax(0,1fr)]" : ""}`}>
       <Picture post={post} />
       <div className="flex min-w-0 flex-col gap-3">
         <div className="flex flex-col gap-0.5">
@@ -239,18 +335,7 @@ export function ScheduledPost({ post }: { post: SubstackPost }) {
           )}
         </div>
         <p className="m-0 text-base break-words whitespace-pre-wrap text-kumo-default">{post.note}</p>
-        {post.status === "scheduled" && (
-          <div className="flex flex-wrap gap-2">
-            <CopyButton text={post.note} label="Copy note" />
-            <Button variant="secondary" disabled={pending} onClick={() => act(() => markPostedAction(post.id, post.version))}>
-              Mark as posted
-            </Button>
-            <Button variant="ghost" disabled={pending} onClick={() => act(() => unscheduleAction(post.id, post.version))}>
-              Unschedule and edit
-            </Button>
-          </div>
-        )}
-        <Problem text={error} />
+        {post.link && <PostLink href={post.link} />}
       </div>
     </article>
   );
