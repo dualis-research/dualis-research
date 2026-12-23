@@ -78,7 +78,7 @@ describe("MCP", () => {
     const list = (await handleRpc({ jsonrpc: "2.0", id: 2, method: "tools/list" }, ctx)) as { result: { tools: { name: string }[] } };
     expect(list.result.tools.map((t) => t.name)).toEqual([
       "read_skill",
-      "update_outreach", "record_inputs",
+      "update_outreach", "build_model_report", "record_inputs",
       "get_ticker", "get_watchlist", "get_portfolio", "get_daily_email", "list_inputs",
       "list_documents", "read_document",
       "list_report_covers", "get_report_cover", "find_cover_photos", "make_cover",

@@ -13,7 +13,7 @@
     "db:migrate": "tsx scripts/migrate.ts",
     "collect": "NODE_OPTIONS=\"--max-http-header-size=131072 $NODE_OPTIONS\" tsx src/collectors/cli.ts",
     "private:push": "tsx scripts/private-push.ts",
-    "desk": "tsx src/desk/cli.ts"
+    "desk": "tsx src/desk/cli.ts && while node --no-warnings src/desk/wait.ts; do tsx src/desk/cli.ts || exit 1; done"
   },
   "dependencies": {
     "@clerk/nextjs": "7.9.24",

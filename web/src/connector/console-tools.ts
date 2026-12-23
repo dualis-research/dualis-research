@@ -3,6 +3,9 @@ import type { Db } from "@/db/types";
 import { withWriteDb } from "@/db/write";
 import { recordOutreachEdit } from "@/growth/manual";
 import { INPUT_AUTHORS, INPUT_KINDS, INPUT_SCOPES } from "@/db/schema/thierry-inputs";
+import { requestBuild } from "@/desk/requests";
+import * as gold from "@/db/schema/gold";
+import { eq } from "drizzle-orm";
 import { MAX_EVENTS, recordInputs } from "@/inputs/record";
 
 /**
@@ -21,6 +24,12 @@ export const CONSOLE_TOOLS = [
     name: "update_outreach",
     description: "Change an outreach message to a Substack writer and/or its status (sent, replied, cited, declined, dropped, draft), keyed by the writer's handle.",
     inputSchema: { type: "object", properties: { handle: str, status: { type: "string", enum: [...outreachStatusValues] }, message: str }, required: ["handle"], additionalProperties: false },
+  },
+  {
+    name: "build_model_report",
+    description:
+      "Start the build of a company's IC report (and of its Excel model when his folder holds none), as the console's « Build model & IC report » button does: it starts within a minute or so and takes 1 to 3 hours, on Thierry's own Claude plan, and both files land in the company's OneDrive folder. Call it ONLY when he asks for a build of that company in his own words, once, never on your own idea. A company with a build already queued or under way is not built twice.",
+    inputSchema: { type: "object", properties: { symbol: { type: "string", description: "The ticker as on his watchlist, e.g. 1161.HK, MNRO." } }, required: ["symbol"], additionalProperties: false },
   },
   {
     name: "record_inputs",
@@ -69,6 +78,15 @@ export async function callConsoleTool(name: string, args: Record<string, unknown
       if (!status && body === undefined) throw new Error("Give a status and/or a message");
       await write((db) => recordOutreachEdit(db, handle, { ...(status ? { status } : {}), ...(body !== undefined ? { body } : {}), userId }));
       return { text: `@${handle}: ${[status && `status ${status}`, body !== undefined && "message saved"].filter(Boolean).join(", ")}.` };
+    }
+    case "build_model_report": {
+      const symbol = String(args.symbol ?? "").trim().toUpperCase();
+      return write(async (db) => {
+        const [ticker] = await db.select({ symbol: gold.tickers.symbol }).from(gold.tickers).where(eq(gold.tickers.symbol, symbol));
+        if (!ticker) return { text: `${symbol || "No symbol"} is not on the watchlist: nothing started.`, isError: true };
+        const { created, request } = await requestBuild(db, symbol, userId);
+        return { text: created ? `${symbol}: build asked, it starts within a minute or so.` : `${symbol}: a build is already ${request.status === "building" ? "under way" : "queued"}, not asked twice.` };
+      });
     }
     case "record_inputs": {
       const { events, onWatchlist } = await write((db) => recordInputs(db, args, userId));

@@ -24,7 +24,7 @@ rest is skipped; the log names both lists. Lifted or widened only on his word, i
 ## Desk builds: « Build model & IC report » (Antoine 2026-12-21; Thierry approved usage of this feature only, relayed by Antoine 2026-12-21: builds run during the freeze)
 
 The Analysis page's button queues a row in `app.build_requests`; `dualis-desk` (every 10 min, `dualis-desk.timer`) runs
-`pnpm desk` (`web/src/desk/`): the oldest queued request, the Excel model then the initiating coverage report, both saved
+`pnpm desk` (`web/src/desk/`), which then watches the queue until the next poll (`wait.ts`) so a build starts within seconds of the ask: the oldest queued request, the Excel model then the initiating coverage report, both saved
 into the company's OneDrive folder (« Model », « Report »). One build at a time, 1-3 hours each, on the same Claude
 subscription as the collector (`/srv/collector/claude.env`). **It builds nothing until `BUILDS_ENABLED` is true in
 `web/src/collectors/freeze.ts` AND the compute freeze is lifted (or Thierry allows builds: `BUILDS_ALLOWED_WHILE_FROZEN`),
