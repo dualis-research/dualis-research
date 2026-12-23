@@ -60,8 +60,8 @@ export async function unscheduleAction(id: string, version: number): Promise<Act
   return run((db, p) => takeBack(db, p, id, version, buffer()));
 }
 
-export async function confirmMovedAction(id: string, version: number): Promise<ActResult> {
-  return run((db, p) => confirmMoved(db, p, id, version));
+export async function confirmMovedAction(id: string, version: number, deleted: boolean): Promise<ActResult> {
+  return run((db, p) => confirmMoved(db, p, id, version, deleted));
 }
 
 export async function markPostedAction(id: string, version: number): Promise<ActResult> {
