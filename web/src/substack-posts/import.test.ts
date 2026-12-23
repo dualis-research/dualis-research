@@ -91,3 +91,14 @@ it("gives a post already there its picture, and leaves one that has a picture or
   expect((await postFile(db, posts.gas!.id))!.file.length).toBe(PNG.length);
   expect(posts.card).toMatchObject({ picture: false, status: "scheduled" });
 });
+
+it("once a person removed it from Substack, a post taken off the calendar is the button's to send again", async () => {
+  const later = new Date(Date.now() + 7_200_000);
+  await importPosts(db, [{ ...base, status: "on-substack", at: new Date(Date.now() + 3_600_000).toISOString(), file: PNG }]);
+  const { id } = (await all())[0]!;
+  await placePosts(db, thierry, [{ id, version: 1, at: null }]);
+  expect(await confirmMoved(db, thierry, id, 2)).toEqual({ ok: true });
+  expect((await all())[0]).toMatchObject({ status: "scheduled", onSubstack: false, scheduledFor: null, bufferFor: null });
+  await placePosts(db, thierry, [{ id, version: 3, at: later }]);
+  expect(toSend((await all())[0]!, new Date())).toBe("create");
+});
