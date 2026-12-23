@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { type BuildKind, type BuildRequest, buildRequests, type BuildStatus } from "@/db/schema/builds";
 import type { Db } from "@/db/types";
 
@@ -35,6 +35,18 @@ export async function latestBuild(db: Db, symbol: string, kind: BuildKind = "bui
     .orderBy(desc(buildRequests.requestedAt))
     .limit(1);
   return row ?? null;
+}
+
+/** The newest file a kind made, whatever ran after it: a later request that made none never takes the link off the page. */
+export async function latestFile(db: Db, symbol: string, kind: (typeof RESULTS_KINDS)[number]): Promise<{ title: string | null; url: string } | null> {
+  const url = kind === "update" ? buildRequests.modelUrl : buildRequests.reportUrl;
+  const [row] = await db
+    .select({ title: buildRequests.title, url })
+    .from(buildRequests)
+    .where(and(eq(buildRequests.symbol, symbol), eq(buildRequests.kind, kind), isNotNull(url)))
+    .orderBy(desc(buildRequests.requestedAt))
+    .limit(1);
+  return row?.url ? { title: row.title, url: row.url } : null;
 }
 
 /** Takes the oldest queued request of the kinds allowed and marks it building (one claimer wins, even with two runners). */

@@ -6,7 +6,7 @@ import { useState, useTransition } from "react";
 import type { BuildStatus } from "@/db/schema/builds";
 import { requestBuildAction } from "./build-actions";
 
-export type LatestBuild = { status: BuildStatus; note: string | null; title: string | null; modelUrl: string | null; reportUrl: string | null; day: string } | null;
+export type LatestBuild = { status: BuildStatus; note: string | null; modelUrl: string | null; reportUrl: string | null; day: string } | null;
 
 const BADGE: Record<BuildStatus, { label: string; variant: "neutral" | "warning" | "success" | "error" }> = {
   queued: { label: "Queued", variant: "neutral" },
@@ -17,37 +17,23 @@ const BADGE: Record<BuildStatus, { label: string; variant: "neutral" | "warning"
   skipped: { label: "Not needed", variant: "neutral" },
 };
 
-/** After new results: the updated model (Thierry 2026-12-22) and, next to it, the « Latest update » document (2026-12-23). */
-export function AfterResults({ update, document }: { update: LatestBuild; document: LatestBuild }) {
+type ResultsFile = { title: string | null; url: string } | null;
+
+/** One file link of the row. */
+function FileLink({ href, children }: { href: string; children: string }) {
   return (
-    <>
-      <ResultsRow name="Model update after results" latest={update} link="Updated model" url={update?.modelUrl} />
-      <ResultsRow name="Latest update" latest={document} link={document?.title ?? "Latest update"} url={document?.reportUrl} />
-    </>
+    <a className="text-kumo-link underline" href={href} target="_blank" rel="noreferrer">
+      {children} ↗
+    </a>
   );
 }
 
-function ResultsRow({ name, latest, link, url }: { name: string; latest: LatestBuild; link: string; url?: string | null }) {
-  if (!latest) return null;
-  const badge = BADGE[latest.status];
-  return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-kumo-default">
-      <span>{name}</span>
-      <Badge appearance="dot" variant={badge.variant}>
-        {badge.label} · {latest.day}
-      </Badge>
-      {url && (
-        <a className="text-kumo-link underline" href={url} target="_blank" rel="noreferrer">
-          {link} ↗
-        </a>
-      )}
-      {latest.note && latest.status !== "done" && <span className="text-kumo-subtle">{latest.note}</span>}
-    </div>
-  );
-}
-
-/** « Build model & IC report » (Antoine 2026-12-21, pending Thierry's OK): the button, the latest request, its files. */
-export function BuildButton({ symbol, latest, paused }: { symbol: string; latest: LatestBuild; paused: boolean }) {
+/**
+ * « Build model & IC report » (Antoine 2026-12-21, pending Thierry's OK): the button, the latest request, its files.
+ * After results, only the links: the updated model and « Latest - FY2026 » beside the IC report, never a status line
+ * (Thierry 2026-12-23: « what is all this text… i just want Latest - FY2026 ↗ next to ic report »).
+ */
+export function BuildButton({ symbol, latest, paused, updated, document }: { symbol: string; latest: LatestBuild; paused: boolean; updated: ResultsFile; document: ResultsFile }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
@@ -79,16 +65,10 @@ export function BuildButton({ symbol, latest, paused }: { symbol: string; latest
         </Badge>
       )}
       {latest?.status === "queued" && paused && <span className="text-kumo-subtle">Builds are paused for now</span>}
-      {latest?.modelUrl && (
-        <a className="text-kumo-link underline" href={latest.modelUrl} target="_blank" rel="noreferrer">
-          Model ↗
-        </a>
-      )}
-      {latest?.reportUrl && (
-        <a className="text-kumo-link underline" href={latest.reportUrl} target="_blank" rel="noreferrer">
-          IC report ↗
-        </a>
-      )}
+      {latest?.modelUrl && <FileLink href={latest.modelUrl}>Model</FileLink>}
+      {updated && <FileLink href={updated.url}>Updated model</FileLink>}
+      {latest?.reportUrl && <FileLink href={latest.reportUrl}>IC report</FileLink>}
+      {document && <FileLink href={document.url}>{(document.title ?? "Latest").replace("Latest update", "Latest")}</FileLink>}
       {latest?.note && (latest.status === "failed" || latest.status === "needs_review") && <span className="text-kumo-subtle">{latest.note}</span>}
       {error && <span className="text-kumo-danger">{error}</span>}
     </div>

@@ -10,7 +10,7 @@ import type { Db } from "@/db/types";
 import { testDb } from "@/test/db";
 import { saveThesis } from "@/theses/bank";
 import type { claude } from "./build";
-import { finishBuild, latestBuild, requestAfterResults } from "./requests";
+import { finishBuild, latestBuild, latestFile, requestAfterResults } from "./requests";
 import { PERIOD, resultsRequest } from "./results";
 
 const docx = (() => {
@@ -80,6 +80,11 @@ describe("the « Latest update » document (Claude faked)", { timeout: 60_000 },
     expect(readFileSync(join(inputs, "thesis.md"), "utf8")).toBe("Short: margins crack.");
     expect(readFileSync(join(inputs, "new/q.htm.md"), "utf8")).toContain("Total revenue 130");
     expect(await latestBuild(db, "MNRO", "results")).toMatchObject({ title: "Latest update - Q3 2026", status: "done" });
+    const file = { title: "Latest update - Q3 2026", url: "https://x/doc" };
+    expect(await latestFile(db, "MNRO", "results")).toEqual(file);
+    await requestAfterResults(db, "MNRO", "results");
+    expect(await latestFile(db, "MNRO", "results")).toEqual(file);
+    expect(await latestFile(db, "MNRO", "update")).toBeNull();
   });
 
   it.runIf(docx)("one repair round; still wrong = needs review, said in the name; no thesis = said to the checker", async () => {
