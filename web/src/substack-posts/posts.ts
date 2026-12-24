@@ -139,9 +139,8 @@ async function act(db: Db, person: Person, id: string, version: number, from: Su
   return rows.length ? { ok: true } : { ok: false, error: CHANGED };
 }
 
-/** Like moves the chart to Notes; `draft` takes a like or a dislike back. */
+/** Like moves the chart to Notes; `draft` takes a like or a dislike back. Anyone signed in (Antoine 2026-12-24); approving stays Thierry's. */
 export async function judgePost(db: Db, person: Person, id: string, version: number, verdict: "liked" | "disliked" | "draft"): Promise<ActResult> {
-  if (!person.approver) return { ok: false, error: APPROVER_ONLY };
   return act(db, person, id, version, ["draft", "disliked", "liked"], { status: verdict });
 }
 
@@ -155,7 +154,8 @@ export async function saveDetails(db: Db, person: Person, id: string, version: n
 export async function saveNote(db: Db, person: Person, id: string, version: number, text: string): Promise<ActResult> {
   const note = text.trim();
   if (note.length > MAX_NOTE_CHARS) return { ok: false, error: tooLong(note) };
-  return act(db, person, id, version, ["liked"], { note });
+  // Editable from the upload until Thierry approves it (Antoine 2026-12-24: « I should be able to modify the text »).
+  return act(db, person, id, version, ["draft", "disliked", "liked"], { note });
 }
 
 /** Approves exactly the text on Thierry's screen; the post then waits for its place on the calendar. */

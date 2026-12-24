@@ -5,7 +5,7 @@ import { getDb } from "@/db/client";
 import { getConnection } from "@/onedrive/auth";
 import type { Person } from "./posts";
 
-/** Thierry's console sign-in: the only one that likes, dislikes and approves (Thierry 2026-12-23: « i liked or disliked them… then i approve »). */
+/** Thierry's console sign-in: the only one that approves (Thierry 2026-12-23: « i liked or disliked them… then i approve »; like and dislike open to all since Antoine 2026-12-24). */
 const APPROVER_EMAIL = "thierry@dualisresearch.com";
 
 /** He also signs in with his fund's address, the Microsoft account connected in Settings. */

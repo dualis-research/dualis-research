@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addDays, backToBack, KIND_LIST, fromInput, KINDS, newYork, type Placed, sameDay, shuffleWeek, THEMES, toInput, weekSlots, weekStart } from "./substack-calendar";
+import { addDays, backToBack, KIND_LIST, fromInput, KINDS, newYork, nextSlot, type Placed, sameDay, shuffleWeek, THEMES, toInput, weekSlots, weekStart } from "./substack-calendar";
 
 const monday = newYork(2027, 1, 4);
 const before = addDays(monday, -3);
@@ -10,6 +10,29 @@ const mix = () =>
 const back = (all: { id: string; kind: Placed["kind"]; theme: string }[], r: { id: string; at: Date }[]) => r.map((m) => ({ ...all.find((p) => p.id === m.id)!, at: m.at }));
 
 describe("Substack calendar", () => {
+  it("schedules one post at the soonest free time, nothing alike beside it, within the week's mix", () => {
+    const slots = weekSlots(monday);
+    const now = addDays(monday, 0);
+    const meme = { id: "m", kind: "meme" as const, theme: "" };
+    // Monday 09:00 a chart, 14:00 a quote, Tuesday 09:00 a chart.
+    const placed: Placed[] = [
+      { id: "c", kind: "chart", theme: "Tech", at: slots[0]! },
+      { id: "q", kind: "quote", theme: "Rates", at: slots[2]! },
+      { id: "c2", kind: "chart", theme: "Energy", at: slots[3]! },
+    ];
+    expect(nextSlot(meme, placed, now)).toEqual(slots[1]);
+    // Monday 11:30 sits before the other quote: Tuesday 11:30, after a chart.
+    expect(nextSlot({ id: "x", kind: "quote", theme: "Rates" }, placed, now)).toEqual(slots[4]);
+    // A chart has a chart beside it everywhere: the soonest time with one alike neighbour, never between two.
+    expect(nextSlot({ id: "y", kind: "chart", theme: "Energy" }, placed, now)).toEqual(slots[1]);
+    expect(nextSlot({ id: "y", kind: "chart", theme: "Energy" }, [...placed, { id: "c3", kind: "chart", theme: "Rates", at: slots[1]! }], now)).toEqual(slots[4]);
+    // The week has its one meme already: next week.
+    const full = [...placed, { id: "m0", kind: "meme" as const, theme: "", at: slots[10]! }];
+    expect(nextSlot(meme, full, now)!.getTime()).toBeGreaterThanOrEqual(addDays(monday, 7).getTime());
+    // Never in the past.
+    expect(nextSlot(meme, [], addDays(monday, 2))! > addDays(monday, 2)).toBe(true);
+  });
+
   it("runs on New York's clock, through its clock changes", () => {
     expect(weekSlots(monday)[0]!.toISOString()).toBe("2027-01-04T14:00:00.000Z");
     // Clocks go forward on Sunday 14 March 2027: 09:00 is an hour earlier in UTC from then on.

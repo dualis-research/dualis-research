@@ -1,14 +1,14 @@
 "use client";
 
 import { Button, Dialog, Input, InputArea, Select, Tabs } from "@cloudflare/kumo";
-import { PlusIcon, ThumbsDownIcon, ThumbsUpIcon, UploadSimpleIcon, XIcon } from "@phosphor-icons/react";
+import { CalendarPlusIcon, PlusIcon, ThumbsDownIcon, ThumbsUpIcon, UploadSimpleIcon, XIcon } from "@phosphor-icons/react";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import type { SubstackPostKind } from "@/db/schema/substack-posts";
 import type { ActResult, PostDetails, SubstackPost } from "@/substack-posts/posts";
 import { dateFormat } from "./format";
 import { KIND_LIST, KINDS, THEMES, ZONE } from "./substack-calendar";
-import { approveAction, judgeAction, saveDetailsAction, saveNoteAction } from "./substack-posts-actions";
+import { judgeAction, saveDetailsAction, saveNoteAction, scheduleAction } from "./substack-posts-actions";
 import { VisualZoom } from "./visual-zoom";
 
 const TABS = { drafts: "/substack-posts", notes: "/substack-posts/notes", schedule: "/substack-posts/schedule" } as const;
@@ -266,8 +266,50 @@ export function AddPost() {
 const CARD = "rounded-lg bg-kumo-base p-4 ring-1 ring-kumo-hairline";
 const uploaded = (p: SubstackPost) => `${p.uploadedByName}, ${dateFormat("en-GB", { day: "numeric", month: "short", timeZone: "UTC" }).format(p.uploadedAt)}`;
 
-/** One draft chart. Like sends it to Notes; only Thierry has the two buttons. */
-export function DraftChart({ post, approver }: { post: SubstackPost; approver: boolean }) {
+/** The open edit of a note and the version it started from; null = showing what is saved. A refresh never drops typed words. */
+function useNoteEdit(post: SubstackPost) {
+  const [edit, setEdit] = useState<{ text: string; version: number } | null>(null);
+  const version = edit?.version ?? post.version;
+  return {
+    text: edit?.text ?? post.note,
+    version,
+    changed: edit !== null && edit.text.trim() !== post.note,
+    setText: (text: string) => setEdit({ text, version }),
+    done: () => setEdit(null),
+  };
+}
+
+const NoteArea = ({ post, rows, value, disabled, onChange }: { post: SubstackPost; rows: number; value: string; disabled: boolean; onChange: (text: string) => void }) => (
+  <InputArea
+    className="w-full"
+    aria-label={`Note for ${post.title}`}
+    placeholder={post.kind === "restack" ? "Write the comment" : "Write the note"}
+    rows={rows}
+    value={value}
+    disabled={disabled}
+    onChange={(e) => onChange(e.target.value)}
+  />
+);
+
+/** A draft's note, editable before Thierry likes it; « Save note » shows only once it changed. */
+function NoteField({ post, rows }: { post: SubstackPost; rows: number }) {
+  const { pending, error, act } = useAct();
+  const { text, version, changed, setText, done } = useNoteEdit(post);
+  return (
+    <div className="flex flex-col gap-2">
+      <NoteArea post={post} rows={rows} value={text} disabled={pending} onChange={setText} />
+      {changed && (
+        <Button variant="secondary" className="self-start" disabled={pending} onClick={() => act(() => saveNoteAction(post.id, version, text), done)}>
+          Save note
+        </Button>
+      )}
+      <Problem text={error} />
+    </div>
+  );
+}
+
+/** One draft chart. Like sends it to Notes, Dislike to the « Disliked » drawer at the bottom of the page. */
+export function DraftChart({ post }: { post: SubstackPost }) {
   const { pending, error, act } = useAct();
   const judge = (v: "liked" | "disliked" | "draft") => act(() => judgeAction(post.id, post.version, v));
   return (
@@ -278,36 +320,30 @@ export function DraftChart({ post, approver }: { post: SubstackPost; approver: b
         <p className="m-0 text-sm text-kumo-subtle">{uploaded(post)}</p>
       </div>
       <Details key={post.version} post={post} />
-      {post.note && <p className="m-0 line-clamp-4 text-sm break-words whitespace-pre-wrap text-kumo-default">{post.note}</p>}
-      {approver && (
-        <div className="mt-auto flex flex-wrap gap-2">
-          <Button variant="primary" icon={ThumbsUpIcon} disabled={pending} onClick={() => judge("liked")}>
-            Like
+      <NoteField post={post} rows={4} />
+      <div className="mt-auto flex flex-wrap gap-2">
+        <Button variant="primary" icon={ThumbsUpIcon} disabled={pending} onClick={() => judge("liked")}>
+          Like
+        </Button>
+        {post.status === "disliked" ? (
+          <Button variant="secondary" disabled={pending} onClick={() => judge("draft")}>
+            Back to review
           </Button>
-          {post.status === "disliked" ? (
-            <Button variant="secondary" disabled={pending} onClick={() => judge("draft")}>
-              Back to review
-            </Button>
-          ) : (
-            <Button variant="secondary" icon={ThumbsDownIcon} disabled={pending} onClick={() => judge("disliked")}>
-              Dislike
-            </Button>
-          )}
-        </div>
-      )}
+        ) : (
+          <Button variant="secondary" icon={ThumbsDownIcon} disabled={pending} onClick={() => judge("disliked")}>
+            Dislike
+          </Button>
+        )}
+      </div>
       <Problem text={error} />
     </article>
   );
 }
 
-/** A liked post: anyone writes its note, Thierry approves it, then it waits for its place on the calendar. */
+/** A liked post: anyone writes its note; Thierry's « Schedule » approves it and puts it at its first fitting time on the calendar. */
 export function NoteEditor({ post, approver }: { post: SubstackPost; approver: boolean }) {
   const { pending, error, act } = useAct();
-  /** The open edit and the version it started from; null = showing what is saved. A refresh never drops typed words. */
-  const [edit, setEdit] = useState<{ text: string; version: number } | null>(null);
-  const text = edit?.text ?? post.note;
-  const version = edit?.version ?? post.version;
-  const changed = edit !== null && edit.text.trim() !== post.note;
+  const { text, version, changed, setText, done } = useNoteEdit(post);
 
   return (
     <article className={`${CARD} grid gap-5 ${post.picture || post.pictureName ? "md:grid-cols-[minmax(0,360px)_minmax(0,1fr)]" : ""}`}>
@@ -318,29 +354,21 @@ export function NoteEditor({ post, approver }: { post: SubstackPost; approver: b
           <p className="m-0 text-sm text-kumo-subtle">{uploaded(post)}</p>
         </div>
         <Details key={post.version} post={post} />
-        <InputArea
-          className="w-full"
-          aria-label={`Note for ${post.title}`}
-          placeholder={post.kind === "restack" ? "Write the comment" : "Write the note"}
-          rows={6}
-          value={text}
-          disabled={pending}
-          onChange={(e) => setEdit({ text: e.target.value, version })}
-        />
+        <NoteArea post={post} rows={6} value={text} disabled={pending} onChange={setText} />
         <div className="flex flex-wrap items-end gap-2">
-          <Button variant="secondary" disabled={pending || !changed} onClick={() => act(() => saveNoteAction(post.id, version, text), () => setEdit(null))}>
+          <Button variant="secondary" disabled={pending || !changed} onClick={() => act(() => saveNoteAction(post.id, version, text), done)}>
             Save note
           </Button>
           {approver && (
             <>
-              <Button variant="primary" disabled={pending} onClick={() => act(() => approveAction(post.id, version, text), () => setEdit(null))}>
-                Approve
-              </Button>
-              <Button variant="ghost" disabled={pending || changed} onClick={() => act(() => judgeAction(post.id, version, "draft"))}>
-                Back to draft charts
+              <Button variant="primary" icon={CalendarPlusIcon} disabled={pending} onClick={() => act(() => scheduleAction(post.id, version, text), done)}>
+                Schedule
               </Button>
             </>
           )}
+          <Button variant="ghost" disabled={pending || changed} onClick={() => act(() => judgeAction(post.id, version, "draft"))}>
+            Back to draft charts
+          </Button>
         </div>
         <Problem text={error} />
       </div>
