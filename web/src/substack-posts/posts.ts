@@ -139,9 +139,8 @@ async function act(db: Db, person: Person, id: string, version: number, from: Su
   return rows.length ? { ok: true } : { ok: false, error: CHANGED };
 }
 
-/** Like moves the chart to Notes; `draft` takes a like or a dislike back. */
+/** Like moves the chart to Notes; `draft` takes a like or a dislike back. Anyone signed in (Antoine 2026-12-24); approving stays Thierry's. */
 export async function judgePost(db: Db, person: Person, id: string, version: number, verdict: "liked" | "disliked" | "draft"): Promise<ActResult> {
-  if (!person.approver) return { ok: false, error: APPROVER_ONLY };
   return act(db, person, id, version, ["draft", "disliked", "liked"], { status: verdict });
 }
 

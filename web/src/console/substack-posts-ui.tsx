@@ -308,8 +308,8 @@ function NoteField({ post, rows }: { post: SubstackPost; rows: number }) {
   );
 }
 
-/** One draft chart. Like sends it to Notes; only Thierry has the two buttons. */
-export function DraftChart({ post, approver }: { post: SubstackPost; approver: boolean }) {
+/** One draft chart. Like sends it to Notes, Dislike to the « Disliked » drawer at the bottom of the page. */
+export function DraftChart({ post }: { post: SubstackPost }) {
   const { pending, error, act } = useAct();
   const judge = (v: "liked" | "disliked" | "draft") => act(() => judgeAction(post.id, post.version, v));
   return (
@@ -321,22 +321,20 @@ export function DraftChart({ post, approver }: { post: SubstackPost; approver: b
       </div>
       <Details key={post.version} post={post} />
       <NoteField post={post} rows={4} />
-      {approver && (
-        <div className="mt-auto flex flex-wrap gap-2">
-          <Button variant="primary" icon={ThumbsUpIcon} disabled={pending} onClick={() => judge("liked")}>
-            Like
+      <div className="mt-auto flex flex-wrap gap-2">
+        <Button variant="primary" icon={ThumbsUpIcon} disabled={pending} onClick={() => judge("liked")}>
+          Like
+        </Button>
+        {post.status === "disliked" ? (
+          <Button variant="secondary" disabled={pending} onClick={() => judge("draft")}>
+            Back to review
           </Button>
-          {post.status === "disliked" ? (
-            <Button variant="secondary" disabled={pending} onClick={() => judge("draft")}>
-              Back to review
-            </Button>
-          ) : (
-            <Button variant="secondary" icon={ThumbsDownIcon} disabled={pending} onClick={() => judge("disliked")}>
-              Dislike
-            </Button>
-          )}
-        </div>
-      )}
+        ) : (
+          <Button variant="secondary" icon={ThumbsDownIcon} disabled={pending} onClick={() => judge("disliked")}>
+            Dislike
+          </Button>
+        )}
+      </div>
       <Problem text={error} />
     </article>
   );
@@ -366,11 +364,11 @@ export function NoteEditor({ post, approver }: { post: SubstackPost; approver: b
               <Button variant="primary" disabled={pending} onClick={() => act(() => approveAction(post.id, version, text), done)}>
                 Approve
               </Button>
-              <Button variant="ghost" disabled={pending || changed} onClick={() => act(() => judgeAction(post.id, version, "draft"))}>
-                Back to draft charts
-              </Button>
             </>
           )}
+          <Button variant="ghost" disabled={pending || changed} onClick={() => act(() => judgeAction(post.id, version, "draft"))}>
+            Back to draft charts
+          </Button>
         </div>
         <Problem text={error} />
       </div>
