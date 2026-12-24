@@ -127,7 +127,7 @@ export type SendResult = { ok: true } | { ok: false; error: string; stop: boolea
 
 /** The button, for one post: puts it on Substack at its calendar time, moves it there when it was moved here, or takes it off. */
 export async function sendPost(db: Db, person: Person, id: string, version: number, o: BufferOptions): Promise<SendResult> {
-  if (!person.approver) return { ok: false, error: "Only Thierry can do this.", stop: true };
+  if (!person.approver) return { ok: false, error: "Only Thierry or Antoine can do this.", stop: true };
   const post = await getPost(db, id);
   if (!post || post.version !== version) return { ok: false, error: "Someone changed this post since you opened the page: reload it and try again.", stop: false };
   const what = toSend(post, (o.now ?? (() => new Date()))());
