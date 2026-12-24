@@ -5,7 +5,8 @@ import { withWriteDb } from "@/db/write";
 import type { Db } from "@/db/types";
 import { type BufferOptions, sendPost, type SendResult, syncPosted, takeBack } from "@/substack-posts/buffer";
 import { currentPerson } from "@/substack-posts/person";
-import { type ActResult, approvePost, confirmMoved, judgePost, markOut, markPosted, type Person, placePosts, type PostDetails, saveDetails, saveNote } from "@/substack-posts/posts";
+import { nextSlot } from "./substack-calendar";
+import { type ActResult, approvePost, listPosts, confirmMoved, judgePost, markOut, markPosted, type Person, placePosts, type PostDetails, saveDetails, saveNote } from "@/substack-posts/posts";
 
 /** The acts of the « Substack posts » page (Thierry 2026-12-23). Signed-in users only; the approver's acts are checked in `posts.ts`. */
 async function run(fn: (db: Db, person: Person) => Promise<ActResult>): Promise<ActResult> {
@@ -29,8 +30,25 @@ export async function saveDetailsAction(id: string, version: number, details: Po
   return run((db, p) => saveDetails(db, p, id, version, details));
 }
 
-export async function approveAction(id: string, version: number, text: string): Promise<ActResult> {
-  return run((db, p) => approvePost(db, p, id, version, text));
+/** « Schedule » on Notes (Antoine 2026-12-24): Thierry's approval of this text, then the post's first fitting time on the calendar. Returns that time. */
+export async function scheduleAction(id: string, version: number, text: string): Promise<ActResult & { at?: string }> {
+  const person = await currentPerson();
+  if (!person) return { ok: false, error: "Sign in to the console first." };
+  const r = await withWriteDb(async (db): Promise<ActResult & { at?: string }> => {
+    const approved = await approvePost(db, person, id, version, text);
+    if (!approved.ok) return approved;
+    const all = await listPosts(db, ["scheduled", "posted"]);
+    const post = all.find((p) => p.id === id)!;
+    const placed = all.flatMap((p) => (p.scheduledFor && p.id !== id ? [{ id: p.id, kind: p.kind, theme: p.theme, at: p.scheduledFor }] : []));
+    // A minute ahead: the time must still be to come when it is saved.
+    const at = nextSlot(post, placed, new Date(Date.now() + 60_000));
+    // No time left in eight weeks: approved, waiting on the Schedule tab like before.
+    if (!at) return { ok: true };
+    const r = await placePosts(db, person, [{ id, version: post.version, at }]);
+    return r.ok ? { ok: true, at: at.toISOString() } : r;
+  });
+  if (r.ok) revalidatePath("/substack-posts", "layout");
+  return r;
 }
 
 /** `at` = an ISO instant: the browser turns the picked local time into it; null = off the calendar. */

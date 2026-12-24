@@ -106,6 +106,30 @@ function cost(sorted: Placed[]): number {
 }
 
 /**
+ * The first free time for one post (Antoine 2026-12-24, « Schedule » on Notes): the soonest time to come, in a week whose
+ * mix still lacks its format, with nothing alike just before or after it. None that clean in `weeks` weeks = the
+ * soonest with one alike neighbour, not two; none at all = null.
+ */
+export function nextSlot(post: Unplaced, placed: Placed[], now: Date, weeks = 8): Date | null {
+  const s = [...placed].sort(byTime);
+  const taken = new Set(s.map((p) => p.at.getTime()));
+  let best: { at: Date; clashes: number } | null = null;
+  for (let w = 0, monday = weekStart(now); w < weeks; w++, monday = addDays(monday, 7)) {
+    const end = addDays(monday, 7);
+    if (s.filter((p) => p.kind === post.kind && p.at >= monday && p.at < end).length >= KINDS[post.kind].perWeek) continue;
+    for (const at of weekSlots(monday)) {
+      if (at <= now || taken.has(at.getTime())) continue;
+      const prev = s.findLast((p) => p.at < at);
+      const next = s.find((p) => p.at > at);
+      const clashes = Number(Boolean(prev && clash(prev, post))) + Number(Boolean(next && clash(next, post)));
+      if (clashes === 0) return at;
+      if (!best || clashes < best.clashes) best = { at, clashes };
+    }
+  }
+  return best?.at ?? null;
+}
+
+/**
  * A new order for one week. `movable` = its posts still to come, `ready` = approved ones with no place yet (oldest
  * first): they fill what the mix lacks. `fixed` = what stays where it is: posts already out, and the neighbours on each side of the week.
  */

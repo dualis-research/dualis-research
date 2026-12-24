@@ -1,14 +1,14 @@
 "use client";
 
 import { Button, Dialog, Input, InputArea, Select, Tabs } from "@cloudflare/kumo";
-import { PlusIcon, ThumbsDownIcon, ThumbsUpIcon, UploadSimpleIcon, XIcon } from "@phosphor-icons/react";
+import { CalendarPlusIcon, PlusIcon, ThumbsDownIcon, ThumbsUpIcon, UploadSimpleIcon, XIcon } from "@phosphor-icons/react";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import type { SubstackPostKind } from "@/db/schema/substack-posts";
 import type { ActResult, PostDetails, SubstackPost } from "@/substack-posts/posts";
 import { dateFormat } from "./format";
 import { KIND_LIST, KINDS, THEMES, ZONE } from "./substack-calendar";
-import { approveAction, judgeAction, saveDetailsAction, saveNoteAction } from "./substack-posts-actions";
+import { judgeAction, saveDetailsAction, saveNoteAction, scheduleAction } from "./substack-posts-actions";
 import { VisualZoom } from "./visual-zoom";
 
 const TABS = { drafts: "/substack-posts", notes: "/substack-posts/notes", schedule: "/substack-posts/schedule" } as const;
@@ -340,7 +340,7 @@ export function DraftChart({ post }: { post: SubstackPost }) {
   );
 }
 
-/** A liked post: anyone writes its note, Thierry approves it, then it waits for its place on the calendar. */
+/** A liked post: anyone writes its note; Thierry's « Schedule » approves it and puts it at its first fitting time on the calendar. */
 export function NoteEditor({ post, approver }: { post: SubstackPost; approver: boolean }) {
   const { pending, error, act } = useAct();
   const { text, version, changed, setText, done } = useNoteEdit(post);
@@ -361,8 +361,8 @@ export function NoteEditor({ post, approver }: { post: SubstackPost; approver: b
           </Button>
           {approver && (
             <>
-              <Button variant="primary" disabled={pending} onClick={() => act(() => approveAction(post.id, version, text), done)}>
-                Approve
+              <Button variant="primary" icon={CalendarPlusIcon} disabled={pending} onClick={() => act(() => scheduleAction(post.id, version, text), done)}>
+                Schedule
               </Button>
             </>
           )}
