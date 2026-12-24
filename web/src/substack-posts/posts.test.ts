@@ -53,6 +53,12 @@ describe("Substack posts", () => {
     expect(await post(id)).toMatchObject({ status: "liked", note: "New text." });
   });
 
+  it("a draft's note can be edited before Thierry likes it", async () => {
+    const id = await upload();
+    expect(await saveNote(db, writer, id, 1, " Draft text. ")).toEqual({ ok: true });
+    expect(await post(id)).toMatchObject({ status: "draft", note: "Draft text." });
+  });
+
   it("an approved note cannot be edited until it is unscheduled", async () => {
     const id = await upload();
     await judgePost(db, thierry, id, 1, "liked");

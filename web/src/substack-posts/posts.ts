@@ -155,7 +155,8 @@ export async function saveDetails(db: Db, person: Person, id: string, version: n
 export async function saveNote(db: Db, person: Person, id: string, version: number, text: string): Promise<ActResult> {
   const note = text.trim();
   if (note.length > MAX_NOTE_CHARS) return { ok: false, error: tooLong(note) };
-  return act(db, person, id, version, ["liked"], { note });
+  // Editable from the upload until Thierry approves it (Antoine 2026-12-24: « I should be able to modify the text »).
+  return act(db, person, id, version, ["draft", "disliked", "liked"], { note });
 }
 
 /** Approves exactly the text on Thierry's screen; the post then waits for its place on the calendar. */

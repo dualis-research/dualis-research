@@ -266,6 +266,48 @@ export function AddPost() {
 const CARD = "rounded-lg bg-kumo-base p-4 ring-1 ring-kumo-hairline";
 const uploaded = (p: SubstackPost) => `${p.uploadedByName}, ${dateFormat("en-GB", { day: "numeric", month: "short", timeZone: "UTC" }).format(p.uploadedAt)}`;
 
+/** The open edit of a note and the version it started from; null = showing what is saved. A refresh never drops typed words. */
+function useNoteEdit(post: SubstackPost) {
+  const [edit, setEdit] = useState<{ text: string; version: number } | null>(null);
+  const version = edit?.version ?? post.version;
+  return {
+    text: edit?.text ?? post.note,
+    version,
+    changed: edit !== null && edit.text.trim() !== post.note,
+    setText: (text: string) => setEdit({ text, version }),
+    done: () => setEdit(null),
+  };
+}
+
+const NoteArea = ({ post, rows, value, disabled, onChange }: { post: SubstackPost; rows: number; value: string; disabled: boolean; onChange: (text: string) => void }) => (
+  <InputArea
+    className="w-full"
+    aria-label={`Note for ${post.title}`}
+    placeholder={post.kind === "restack" ? "Write the comment" : "Write the note"}
+    rows={rows}
+    value={value}
+    disabled={disabled}
+    onChange={(e) => onChange(e.target.value)}
+  />
+);
+
+/** A draft's note, editable before Thierry likes it; « Save note » shows only once it changed. */
+function NoteField({ post, rows }: { post: SubstackPost; rows: number }) {
+  const { pending, error, act } = useAct();
+  const { text, version, changed, setText, done } = useNoteEdit(post);
+  return (
+    <div className="flex flex-col gap-2">
+      <NoteArea post={post} rows={rows} value={text} disabled={pending} onChange={setText} />
+      {changed && (
+        <Button variant="secondary" className="self-start" disabled={pending} onClick={() => act(() => saveNoteAction(post.id, version, text), done)}>
+          Save note
+        </Button>
+      )}
+      <Problem text={error} />
+    </div>
+  );
+}
+
 /** One draft chart. Like sends it to Notes; only Thierry has the two buttons. */
 export function DraftChart({ post, approver }: { post: SubstackPost; approver: boolean }) {
   const { pending, error, act } = useAct();
@@ -278,7 +320,7 @@ export function DraftChart({ post, approver }: { post: SubstackPost; approver: b
         <p className="m-0 text-sm text-kumo-subtle">{uploaded(post)}</p>
       </div>
       <Details key={post.version} post={post} />
-      {post.note && <p className="m-0 line-clamp-4 text-sm break-words whitespace-pre-wrap text-kumo-default">{post.note}</p>}
+      <NoteField post={post} rows={4} />
       {approver && (
         <div className="mt-auto flex flex-wrap gap-2">
           <Button variant="primary" icon={ThumbsUpIcon} disabled={pending} onClick={() => judge("liked")}>
@@ -303,11 +345,7 @@ export function DraftChart({ post, approver }: { post: SubstackPost; approver: b
 /** A liked post: anyone writes its note, Thierry approves it, then it waits for its place on the calendar. */
 export function NoteEditor({ post, approver }: { post: SubstackPost; approver: boolean }) {
   const { pending, error, act } = useAct();
-  /** The open edit and the version it started from; null = showing what is saved. A refresh never drops typed words. */
-  const [edit, setEdit] = useState<{ text: string; version: number } | null>(null);
-  const text = edit?.text ?? post.note;
-  const version = edit?.version ?? post.version;
-  const changed = edit !== null && edit.text.trim() !== post.note;
+  const { text, version, changed, setText, done } = useNoteEdit(post);
 
   return (
     <article className={`${CARD} grid gap-5 ${post.picture || post.pictureName ? "md:grid-cols-[minmax(0,360px)_minmax(0,1fr)]" : ""}`}>
@@ -318,22 +356,14 @@ export function NoteEditor({ post, approver }: { post: SubstackPost; approver: b
           <p className="m-0 text-sm text-kumo-subtle">{uploaded(post)}</p>
         </div>
         <Details key={post.version} post={post} />
-        <InputArea
-          className="w-full"
-          aria-label={`Note for ${post.title}`}
-          placeholder={post.kind === "restack" ? "Write the comment" : "Write the note"}
-          rows={6}
-          value={text}
-          disabled={pending}
-          onChange={(e) => setEdit({ text: e.target.value, version })}
-        />
+        <NoteArea post={post} rows={6} value={text} disabled={pending} onChange={setText} />
         <div className="flex flex-wrap items-end gap-2">
-          <Button variant="secondary" disabled={pending || !changed} onClick={() => act(() => saveNoteAction(post.id, version, text), () => setEdit(null))}>
+          <Button variant="secondary" disabled={pending || !changed} onClick={() => act(() => saveNoteAction(post.id, version, text), done)}>
             Save note
           </Button>
           {approver && (
             <>
-              <Button variant="primary" disabled={pending} onClick={() => act(() => approveAction(post.id, version, text), () => setEdit(null))}>
+              <Button variant="primary" disabled={pending} onClick={() => act(() => approveAction(post.id, version, text), done)}>
                 Approve
               </Button>
               <Button variant="ghost" disabled={pending || changed} onClick={() => act(() => judgeAction(post.id, version, "draft"))}>
