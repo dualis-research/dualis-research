@@ -340,8 +340,8 @@ export function DraftChart({ post }: { post: SubstackPost }) {
   );
 }
 
-/** A liked post: anyone writes its note; Thierry's « Schedule » approves it and puts it at its first fitting time on the calendar. */
-export function NoteEditor({ post, approver }: { post: SubstackPost; approver: boolean }) {
+/** A liked post: anyone writes its note; « Schedule » (anyone) approves it and puts it at its first fitting time on the calendar. */
+export function NoteEditor({ post }: { post: SubstackPost }) {
   const { pending, error, act } = useAct();
   const { text, version, changed, setText, done } = useNoteEdit(post);
 
@@ -359,13 +359,9 @@ export function NoteEditor({ post, approver }: { post: SubstackPost; approver: b
           <Button variant="secondary" disabled={pending || !changed} onClick={() => act(() => saveNoteAction(post.id, version, text), done)}>
             Save note
           </Button>
-          {approver && (
-            <>
-              <Button variant="primary" icon={CalendarPlusIcon} disabled={pending} onClick={() => act(() => scheduleAction(post.id, version, text), done)}>
-                Schedule
-              </Button>
-            </>
-          )}
+          <Button variant="primary" icon={CalendarPlusIcon} disabled={pending} onClick={() => act(() => scheduleAction(post.id, version, text), done)}>
+            Schedule
+          </Button>
           <Button variant="ghost" disabled={pending || changed} onClick={() => act(() => judgeAction(post.id, version, "draft"))}>
             Back to draft charts
           </Button>
