@@ -55,12 +55,14 @@ export function buildsAllowed(o: { enabled?: boolean; frozen?: boolean; allowedW
  * 2026-12-23: « One more company », « miraial »): report saved, model updated, document written, once. All
  * three are used up. Then the three reports linked by one model, the whole chain ONCE on Water Oasis (Thierry
  * 2026-12-23, « Water Oasis, once »): `TRIAL_SINCE` = when he said so, what a ticker tried before starts over from.
+ * Its document and IC report misread his model (#361), so those two are written ONCE more, no model update (Thierry
+ * 2026-12-24, « Redo Water Oasis once »).
  */
 export const EARNINGS_SAVES_ON = false;
 export const MODEL_UPDATES_ON = false;
-export const EARNINGS_TRIAL: string | null = "1161.HK";
+export const EARNINGS_TRIAL: string | null = null;
 /** A request made before this belongs to an earlier try; one made after it uses this try up. */
-export const TRIAL_SINCE = new Date("2026-12-23T10:07:00Z");
+export const TRIAL_SINCE = new Date("2026-12-24T14:30:59Z");
 /** Reaches back to the last results of the company tried; the general saves read `EARNINGS_DAYS`. */
 export const EARNINGS_TRIAL_DAYS = 60;
 /**

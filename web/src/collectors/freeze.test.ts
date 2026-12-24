@@ -59,9 +59,9 @@ describe("compute freeze (Thierry 2026-12-19; the website sync let through, Thie
     expect(modelUpdatesAllowed({ saves: true, updates: true })).toBe(true);
   });
 
-  it("one try is under way (Water Oasis, the linked chain, Thierry 2026-12-23); it ends when a general switch turns on", () => {
+  it("one try is under way (Water Oasis, its two documents again, no model update, Thierry 2026-12-24); it ends when a general switch turns on", () => {
     expect([EARNINGS_SAVES_ON, MODEL_UPDATES_ON]).toEqual([false, false]);
-    expect([earningsTrial(), documentTrial(), refreshTrial()]).toEqual(["1161.HK", "1161.HK", "1161.HK"]);
+    expect([earningsTrial(), documentTrial(), refreshTrial()]).toEqual([null, "1161.HK", "1161.HK"]);
     expect([earningsTrial({ trial: "MNRO" }), earningsSavesAllowed({ trial: "MNRO" }), modelUpdatesAllowed({ trial: "MNRO" })]).toEqual(["MNRO", true, true]);
     expect(earningsTrial({ saves: true, trial: "MNRO" })).toBeNull();
     expect([earningsSavesAllowed({ trial: null }), modelUpdatesAllowed({ trial: null })]).toEqual([false, false]);
