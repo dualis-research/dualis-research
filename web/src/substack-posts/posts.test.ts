@@ -36,11 +36,11 @@ describe("Substack posts", () => {
     expect(await countPosts(db)).toEqual({ draft: 0, disliked: 0, liked: 0, scheduled: 0, posted: 1 });
   });
 
-  it("anyone likes or dislikes, only Thierry approves", async () => {
+  it("anyone likes, dislikes and approves", async () => {
     const id = await upload();
     expect(await judgePost(db, writer, id, 1, "liked")).toEqual({ ok: true });
-    expect((await approvePost(db, writer, id, 2, "Text.")).ok).toBe(false);
-    expect((await post(id)).status).toBe("liked");
+    expect(await approvePost(db, writer, id, 2, "Text.")).toEqual({ ok: true });
+    expect((await post(id)).status).toBe("scheduled");
   });
 
   it("refuses an act on an older version, so nobody's text is overwritten or approved unseen", async () => {

@@ -5,7 +5,7 @@ import { compose, missing, substackStill } from "./compose";
 
 /** Reads and writes of the « Substack posts » page (`app.substack_posts`). Who may do what is checked by the caller's `Person`. */
 
-export type Person = { userId: string; name: string; /** Thierry: the one who likes, dislikes and approves. */ approver: boolean };
+export type Person = { userId: string; name: string; /** Thierry: the one who sends the calendar to Substack. */ approver: boolean };
 
 /** One post as the page shows it, without its file (`/api/substack-posts/<id>` streams it). */
 export type SubstackPost = Omit<typeof substackPosts.$inferSelect, "file" | "mime" | "uploadedBy" | "updatedBy"> & { picture: boolean };
@@ -127,7 +127,6 @@ export async function givePicture(db: Db, person: Person, o: { id: string } | { 
 
 const tooLong = (note: string) => `The note is too long: ${note.length} characters, ${MAX_NOTE_CHARS} at most.`;
 const CHANGED = "Someone changed this post since you opened it. Copy your text if you typed any, then reload the page.";
-const APPROVER_ONLY = "Only Thierry can do this.";
 
 /** One act on the version the person saw, from the statuses it is allowed on; anything else changes nothing. */
 async function act(db: Db, person: Person, id: string, version: number, from: SubstackPostStatus[], set: Partial<typeof substackPosts.$inferInsert>): Promise<ActResult> {
@@ -158,9 +157,8 @@ export async function saveNote(db: Db, person: Person, id: string, version: numb
   return act(db, person, id, version, ["draft", "disliked", "liked"], { note });
 }
 
-/** Approves exactly the text on Thierry's screen; the post then waits for its place on the calendar. */
+/** Approves exactly the text on the screen; the post then waits for its place on the calendar. Anyone signed in (Antoine 2026-12-24: « not only Thierry should be able to press it »). */
 export async function approvePost(db: Db, person: Person, id: string, version: number, text: string): Promise<ActResult> {
-  if (!person.approver) return { ok: false, error: APPROVER_ONLY };
   const post = await getPost(db, id);
   if (!post) return { ok: false, error: CHANGED };
   const whole = { ...post, note: text.trim() };

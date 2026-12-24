@@ -3,7 +3,6 @@ import { Chip } from "@/console/chip";
 import { NoteEditor, PostedNote } from "@/console/substack-posts-ui";
 import { ComingNext } from "@/console/ui";
 import { getDb } from "@/db/client";
-import { currentPerson } from "@/substack-posts/person";
 import { countPosts, listPosts } from "@/substack-posts/posts";
 
 export const metadata = { title: "Substack posts" };
@@ -20,7 +19,7 @@ export default async function NotesPage({ searchParams }: { searchParams: Promis
   const { show } = await searchParams;
   const view = VIEWS.find((v) => v.value === show) ?? VIEWS[0];
   const db = getDb();
-  const [posts, n, person] = await Promise.all([listPosts(db, [view.value]), countPosts(db), currentPerson()]);
+  const [posts, n] = await Promise.all([listPosts(db, [view.value]), countPosts(db)]);
   if (view.value === "posted") posts.sort((a, b) => at(b.scheduledFor) - at(a.scheduledFor));
   return (
     <>
@@ -33,7 +32,7 @@ export default async function NotesPage({ searchParams }: { searchParams: Promis
         <ComingNext icon={<NotePencilIcon size={40} className="text-kumo-inactive" />} title={view.empty} description="" />
       ) : (
         <div className="flex flex-col gap-5">
-          {posts.map((p) => (view.value === "liked" ? <NoteEditor key={p.id} post={p} approver={person?.approver ?? false} /> : <PostedNote key={p.id} post={p} />))}
+          {posts.map((p) => (view.value === "liked" ? <NoteEditor key={p.id} post={p} /> : <PostedNote key={p.id} post={p} />))}
         </div>
       )}
     </>
