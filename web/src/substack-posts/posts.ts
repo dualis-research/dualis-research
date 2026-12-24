@@ -1,15 +1,15 @@
 import { and, desc, eq, gt, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
-import { SUBSTACK_POST_KINDS, type SubstackPostKind, type SubstackPostStatus, substackPosts } from "@/db/schema/substack-posts";
+import { SUBSTACK_POST_KINDS, type SubstackPostKind, type SubstackPostStatus, substackPostCopies, substackPosts } from "@/db/schema/substack-posts";
 import type { Db } from "@/db/types";
-import { compose, missing, substackStill } from "./compose";
+import { compose, type Copies, inBuffer, missing, substackStill } from "./compose";
 
 /** Reads and writes of the « Substack posts » page (`app.substack_posts`). Who may do what is checked by the caller's `Person`. */
 
 export type Person = { userId: string; name: string; /** Thierry: the one who sends the calendar to Substack. */ approver: boolean };
 
 /** One post as the page shows it, without its file (`/api/substack-posts/<id>` streams it). */
-export type SubstackPost = Omit<typeof substackPosts.$inferSelect, "file" | "mime" | "uploadedBy" | "updatedBy" | "originalFile" | "originalMime"> & { picture: boolean; original: boolean };
+export type SubstackPost = Omit<typeof substackPosts.$inferSelect, "file" | "mime" | "uploadedBy" | "updatedBy" | "originalFile" | "originalMime"> & { picture: boolean; original: boolean; copies: Copies };
 
 export type ActResult = { ok: true } | { ok: false; error: string };
 
@@ -46,7 +46,15 @@ const shown = {
 };
 
 export async function listPosts(db: Db, statuses: SubstackPostStatus[]): Promise<SubstackPost[]> {
-  return db.select(shown).from(substackPosts).where(inArray(substackPosts.status, statuses)).orderBy(desc(substackPosts.uploadedAt), desc(substackPosts.id));
+  return withCopies(db, await db.select(shown).from(substackPosts).where(inArray(substackPosts.status, statuses)).orderBy(desc(substackPosts.uploadedAt), desc(substackPosts.id)));
+}
+
+/** Each post with what Buffer holds for it on X and LinkedIn. */
+async function withCopies<T extends { id: string }>(db: Db, posts: T[]): Promise<(T & { copies: Copies })[]> {
+  const rows = posts.length ? await db.select().from(substackPostCopies).where(inArray(substackPostCopies.postId, posts.map((p) => p.id))) : [];
+  const by = new Map<string, Copies>();
+  for (const { postId, channel, ...copy } of rows) by.set(postId, { ...by.get(postId), [channel]: copy });
+  return posts.map((p) => ({ ...p, copies: by.get(p.id) ?? {} }));
 }
 
 export async function countPosts(db: Db): Promise<Record<SubstackPostStatus, number>> {
@@ -64,8 +72,8 @@ export async function postFile(db: Db, id: string, original = false): Promise<{ 
 }
 
 export async function getPost(db: Db, id: string): Promise<SubstackPost | null> {
-  const [row] = await db.select(shown).from(substackPosts).where(eq(substackPosts.id, id));
-  return row ?? null;
+  const [post] = await withCopies(db, await db.select(shown).from(substackPosts).where(eq(substackPosts.id, id)));
+  return post ?? null;
 }
 
 /** The type read from the file's first bytes, never from its name: only a picture Substack takes is stored and served. */
@@ -222,7 +230,7 @@ class Changed extends Error {}
 /** Back to writing: an approved note is never edited in place, so what goes out is always what Thierry approved. One still in Buffer goes through `takeBack` (`buffer.ts`). */
 export async function unschedulePost(db: Db, person: Person, id: string, version: number): Promise<ActResult> {
   const post = await getPost(db, id);
-  if (post?.bufferId) return { ok: false, error: "This post is scheduled on Substack: it must be taken off there first." };
+  if (post && inBuffer(post)) return { ok: false, error: "This post is scheduled in Buffer: it must be taken off there first." };
   return act(db, person, id, version, ["scheduled"], { status: "liked", scheduledFor: null, onSubstack: false, bufferFor: null, bufferClaimedAt: null, bufferError: null });
 }
 
@@ -247,6 +255,6 @@ export async function markOut(db: Db, now = new Date()): Promise<number> {
 /** A post someone published in Substack by hand. */
 export async function markPosted(db: Db, person: Person, id: string, version: number): Promise<ActResult> {
   const post = await getPost(db, id);
-  if (post?.bufferId) return { ok: false, error: "This post is scheduled on Substack: it is marked posted by itself once it is out." };
+  if (post && inBuffer(post)) return { ok: false, error: "This post is scheduled in Buffer: it is marked posted by itself once it is out." };
   return act(db, person, id, version, ["scheduled"], { status: "posted", scheduledFor: post?.scheduledFor && post.scheduledFor < new Date() ? post.scheduledFor : new Date(), bufferClaimedAt: null, bufferError: null });
 }
