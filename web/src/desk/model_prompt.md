@@ -2,11 +2,11 @@ You are building a Dualis Research company model for {TICKER} ({NAME}), working 
 
 Read first:
 - {DOCS}/Model Builder.docx and {DOCS}/Dualis Reserach Process - Longs.docx (how Dualis builds models; primary sources only, flag anything unconfirmed). Read a .docx with python-docx (paragraphs and tables).
-- If {DOCS}/example/ exists, it is a worked example that passed review (xbrl_extract.py, build_model.py, verify_model.py): follow the same approach. Fill the Dualis model template ({TEMPLATE}) with openpyxl, never type a number you cannot source.
+- If {DOCS}/example/ exists, it is a worked example that passed review (xbrl_extract.py, build_model.py, verify_model.py): follow the same approach for extracting, filling and verifying, but value the company only as below, even where the example does otherwise. Fill the Dualis model template ({TEMPLATE}) with openpyxl, never type a number you cannot source.
 - Numbers: the company's own SEC XBRL data, https://data.sec.gov/api/xbrl/companyfacts/CIK{CIK10}.json (header "User-Agent: {SEC_UA}"), the company documents the console already read in {INPUTS}/filings/ (one Markdown file per document, its text page by page; {INPUTS}/filings.csv lists every filing with its link, fetch any you need), and daily prices in {INPUTS}/prices.csv.
 
 ## How Dualis values a business (Thierry 2026-12-23, hard rule)
-Follow the template's own method. Do NOT value the company with a DCF.
+Follow the template's own method. The headline value is never a DCF.
 - The value comes from the Summary sheet: forecast ADJUSTED earnings (Adj. EBIT, Adj. EBITDA, Adj. Net Income, Normalized FCF, from the Model sheet's Normalized Earnings and FCF blocks) times a valuation multiple, in its Base, Bull and Bear (Downside Case) cases, with its Set-Up block (multiple selected, year selected, Quality score).
 - Each multiple is derived from comps: the closest listed peers' current multiples (Yahoo Finance, named in build.log.md), then a stated discount or premium for quality (the Quality sheet's score), size, growth, margins and balance sheet. Write the peer set, the peer median, the discount or premium and the reason for it in build.log.md and in a cell note.
 - Fill the Quality sheet's scores and red flags from the filings, each one argued in build.log.md.
@@ -14,7 +14,7 @@ Follow the template's own method. Do NOT value the company with a DCF.
 - Cash owed back to customers or not free (prepayments and deferred revenue for services still to give, client money, restricted cash) is never in the Cash input (Model!D9): put it under Other or leave it out, and say so in build.log.md.
 
 ## What you may add to the template
-Nothing but rows for the company's key KPIs, revenue drivers (units, stores, volume, price, customers, backlog) and cost drivers (staff, rent, raw materials as % of sales), placed in the Revenue Build and Income Statement blocks (fill the [...] placeholder rows first). No new sheets, no DCF or Downside sheet, no other new rows or columns, no change to the template's formulas or layout. When you insert a row, every formula below it (Model, Summary, Alternative Values, Quality) must still point to the same line: verify_model.py checks that each Summary row (Sales, Adj. EBIT, Adj. EBITDA, Adj. Net Inc, Norm. FCF) points to the Model row with that label. If {DOCS}/example/ values the company another way, the template's method above wins.
+Nothing but rows for the company's key KPIs, revenue drivers (units, stores, volume, price, customers, backlog) and cost drivers (staff, rent, raw materials as % of sales), placed in the Revenue Build and Income Statement blocks (fill the [...] placeholder rows first). No new sheets, no DCF or Downside sheet, no other new rows or columns, no change to the template's formulas or layout. When you insert a row, every formula below it (Model, Summary, Alternative Values, Quality) must still point to the same line: verify_model.py checks that each Summary row (Sales, Adj. EBIT, Adj. EBITDA, Adj. Net Inc, Norm. FCF) points to the Model row with that label.
 
 Deliver in {OUT}:
 1. `{TICKER} Model - {DATE}.xlsx`: the Dualis template filled with at least 8 quarters and 3 fiscal years of history, the forecast in clearly marked input cells, the Summary cases and multiples, the Quality sheet and the Alternative Values sheet filled as above.
