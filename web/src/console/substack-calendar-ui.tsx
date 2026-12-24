@@ -28,7 +28,7 @@ import { byHand, compose, substackStill, toSend } from "@/substack-posts/compose
 import type { SubstackPost } from "@/substack-posts/posts";
 import { CopyButton } from "./content-ui";
 import { dateFormat } from "./format";
-import { addDays, backToBack, daySlots, KIND_LIST, KINDS, fromInput, type Placed, sameDay, shuffleWeek, toInput, weekStart, ZONE } from "./substack-calendar";
+import { addDays, backToBack, daySlots, KIND_LIST, KINDS, fromInput, pictureSrc, type Placed, sameDay, shuffleWeek, toInput, weekStart, ZONE } from "./substack-calendar";
 import { confirmMovedAction, markPostedAction, placeAction, sendAction, syncAction, unscheduleAction } from "./substack-posts-actions";
 import { PostLink, Problem, useAct } from "./substack-posts-ui";
 
@@ -77,7 +77,7 @@ function Preview({ post }: { post: SubstackPost }) {
       {text && <p className="m-0 text-sm break-words whitespace-pre-wrap text-kumo-default">{text}</p>}
       {post.picture && (
         // eslint-disable-next-line @next/next/no-img-element -- a private file streamed by our own route, never optimised
-        <img src={`/api/substack-posts/${post.id}`} alt={post.title} className="max-h-80 w-full rounded-md object-contain" />
+        <img src={pictureSrc(post)} alt={post.title} className="max-h-80 w-full rounded-md object-contain" />
       )}
       {card && <PostLink href={card} />}
     </div>
@@ -120,7 +120,7 @@ function PostCard({ post, now, alike, disabled, onOpen, onDrag }: { post: Substa
             </span>
             {post.picture && (
               // eslint-disable-next-line @next/next/no-img-element -- a private file streamed by our own route, never optimised
-              <img src={`/api/substack-posts/${post.id}`} alt="" loading="lazy" draggable={false} className="h-16 w-full rounded-sm object-cover" />
+              <img src={pictureSrc(post)} alt="" loading="lazy" draggable={false} className="h-16 w-full rounded-sm object-cover" />
             )}
             <span className="line-clamp-2 text-sm break-words text-kumo-strong">{post.title}</span>
             {post.theme && <span className="truncate text-xs text-kumo-subtle">{post.theme}</span>}

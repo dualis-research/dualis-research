@@ -4,6 +4,9 @@ import { dateFormat } from "./format";
 /** The calendar of the « Substack posts » page: Thierry's weekly mix, the week's times and the shuffle. Pure, on New York's clock whatever computer it is opened on (Thierry 2026-12-23: « schedule for the nyc timezone »). */
 export const ZONE = "America/New_York";
 
+/** A post's picture; a Dualis redraw changes the address, so the year-long cache never shows the old one. */
+export const pictureSrc = (p: { id: string; redrawnAt: Date | null }) => `/api/substack-posts/${p.id}${p.redrawnAt ? `?v=${new Date(p.redrawnAt).getTime()}` : ""}`;
+
 /** His mix of 2026-12-23, 22 posts a week. */
 export const KINDS: Record<SubstackPostKind, { label: string; plural: string; perWeek: number }> = {
   chart: { label: "Chart", plural: "Charts", perWeek: 11 },

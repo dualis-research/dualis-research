@@ -95,6 +95,13 @@ export const REFRESH_TRIAL: string | null = "1161.HK";
 export const refreshAllowed = (o: EarningsSwitches = {}) => modelUpdatesAllowed({ trial: REFRESH_TRIAL, ...o });
 export const refreshTrial = (o: EarningsSwitches = {}) => earningsTrial({ trial: REFRESH_TRIAL, ...o });
 
+/**
+ * The Dualis redraw of a liked Substack chart (`desk/redraw.ts`, Antoine 2026-12-24: « only clicking on like should
+ * convert them into dualis style »): Claude on the subscription, so OFF while compute is frozen until Thierry allows it
+ * (a PR setting `REDRAWS_ON`). Likes still queue redraws meanwhile; nothing draws them.
+ */
+export const REDRAWS_ON = false;
+export const redrawsAllowed = (on = REDRAWS_ON) => on;
 /** The watchlist news email: what the morning email (and the urgent one) read, nothing else. */
 export const EMAIL_RUNS = ["daily-email", "news-alert"] as const;
 export const EMAIL_SCAN = ["news", "filings", "translate"] as const;

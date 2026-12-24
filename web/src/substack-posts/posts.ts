@@ -1,4 +1,5 @@
 import { and, desc, eq, gt, inArray, isNull, lte, or, sql } from "drizzle-orm";
+import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
 import { SUBSTACK_POST_KINDS, type SubstackPostKind, type SubstackPostStatus, substackPosts } from "@/db/schema/substack-posts";
 import type { Db } from "@/db/types";
 import { compose, missing, substackStill } from "./compose";
@@ -8,7 +9,7 @@ import { compose, missing, substackStill } from "./compose";
 export type Person = { userId: string; name: string; /** Thierry: the one who sends the calendar to Substack. */ approver: boolean };
 
 /** One post as the page shows it, without its file (`/api/substack-posts/<id>` streams it). */
-export type SubstackPost = Omit<typeof substackPosts.$inferSelect, "file" | "mime" | "uploadedBy" | "updatedBy"> & { picture: boolean };
+export type SubstackPost = Omit<typeof substackPosts.$inferSelect, "file" | "mime" | "uploadedBy" | "updatedBy" | "originalFile" | "originalMime"> & { picture: boolean; original: boolean };
 
 export type ActResult = { ok: true } | { ok: false; error: string };
 
@@ -35,6 +36,10 @@ const shown = {
   bufferFor: substackPosts.bufferFor,
   bufferClaimedAt: substackPosts.bufferClaimedAt,
   bufferError: substackPosts.bufferError,
+  redraw: substackPosts.redraw,
+  redrawNote: substackPosts.redrawNote,
+  redrawnAt: substackPosts.redrawnAt,
+  original: sql<boolean>`${substackPosts.originalFile} is not null`,
   uploadedByName: substackPosts.uploadedByName,
   uploadedAt: substackPosts.uploadedAt,
   updatedAt: substackPosts.updatedAt,
@@ -49,8 +54,12 @@ export async function countPosts(db: Db): Promise<Record<SubstackPostStatus, num
   return { draft: 0, disliked: 0, liked: 0, scheduled: 0, posted: 0, ...Object.fromEntries(rows.map((r) => [r.status, r.n])) };
 }
 
-export async function postFile(db: Db, id: string): Promise<{ file: Buffer; mime: string; title: string } | null> {
-  const [row] = await db.select({ file: substackPosts.file, mime: substackPosts.mime, title: substackPosts.title }).from(substackPosts).where(eq(substackPosts.id, id));
+/** Its picture, or with `original` the one uploaded before the Dualis redraw replaced it. */
+export async function postFile(db: Db, id: string, original = false): Promise<{ file: Buffer; mime: string; title: string } | null> {
+  const [row] = await db
+    .select({ file: original ? substackPosts.originalFile : substackPosts.file, mime: original ? substackPosts.originalMime : substackPosts.mime, title: substackPosts.title })
+    .from(substackPosts)
+    .where(eq(substackPosts.id, id));
   return row?.file && row.mime ? { file: row.file, mime: row.mime, title: row.title } : null;
 }
 
@@ -129,7 +138,7 @@ const tooLong = (note: string) => `The note is too long: ${note.length} characte
 const CHANGED = "Someone changed this post since you opened it. Copy your text if you typed any, then reload the page.";
 
 /** One act on the version the person saw, from the statuses it is allowed on; anything else changes nothing. */
-async function act(db: Db, person: Person, id: string, version: number, from: SubstackPostStatus[], set: Partial<typeof substackPosts.$inferInsert>): Promise<ActResult> {
+async function act(db: Db, person: Person, id: string, version: number, from: SubstackPostStatus[], set: PgUpdateSetSource<typeof substackPosts>): Promise<ActResult> {
   const rows = await db
     .update(substackPosts)
     .set({ ...set, version: sql`${substackPosts.version} + 1`, updatedBy: person.userId, updatedAt: sql`now()` })
@@ -138,9 +147,16 @@ async function act(db: Db, person: Person, id: string, version: number, from: Su
   return rows.length ? { ok: true } : { ok: false, error: CHANGED };
 }
 
-/** Like moves the chart to Notes; `draft` takes a like or a dislike back. Anyone signed in (Antoine 2026-12-24); approving stays Thierry's. */
+/**
+ * Like moves the chart to Notes; `draft` takes a like or a dislike back. Anyone signed in (Antoine 2026-12-24); approving stays Thierry's.
+ * A Like also queues the chart's Dualis redraw, once (`desk/redraw.ts`); taking it back before the runner starts cancels it.
+ */
 export async function judgePost(db: Db, person: Person, id: string, version: number, verdict: "liked" | "disliked" | "draft"): Promise<ActResult> {
-  return act(db, person, id, version, ["draft", "disliked", "liked"], { status: verdict });
+  const redraw =
+    verdict === "liked"
+      ? sql`case when ${substackPosts.redraw} is null and ${substackPosts.kind} = 'chart' and ${substackPosts.file} is not null then 'queued' else ${substackPosts.redraw} end`
+      : sql`case when ${substackPosts.redraw} = 'queued' then null else ${substackPosts.redraw} end`;
+  return act(db, person, id, version, ["draft", "disliked", "liked"], { status: verdict, redraw });
 }
 
 /** Its format, theme and link, until Thierry approves it. */
