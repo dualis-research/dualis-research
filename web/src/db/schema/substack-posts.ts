@@ -14,6 +14,10 @@ export type SubstackPostStatus = (typeof SUBSTACK_POST_STATUSES)[number];
 export const SUBSTACK_POST_KINDS = ["chart", "quote", "meme", "correlation", "book", "restack", "article"] as const;
 export type SubstackPostKind = (typeof SUBSTACK_POST_KINDS)[number];
 
+/** queued = liked, waiting for the desk runner; drawing = under way; done = the picture is the Dualis one; failed = see `redrawNote`. */
+export const SUBSTACK_REDRAWS = ["queued", "drawing", "done", "failed"] as const;
+export type SubstackRedraw = (typeof SUBSTACK_REDRAWS)[number];
+
 /**
  * « Substack posts » (Thierry 2026-12-23): a chart proposed for a Substack Note, from its upload to its post, one row.
  * Not `content_drafts` (Claude's drafts from an Idea): these charts and notes are written by people, in the console.
@@ -47,6 +51,16 @@ export const substackPosts = app.table(
     /** Set just before the post is created in Buffer: still set with no `bufferId` = Buffer never confirmed, never created twice on its own. */
     bufferClaimedAt: timestamp("buffer_claimed_at", { withTimezone: true }),
     bufferError: text("buffer_error"),
+    /**
+     * The Dualis redraw of a liked chart (Antoine 2026-12-24: « only clicking on like should convert them into dualis
+     * style »): queued by the Like, drawn by the desk runner (`desk/redraw.ts`) from the real numbers, never traced.
+     * Null = never asked (not a chart, no picture, not liked yet). `originalFile` keeps the uploaded picture once replaced.
+     */
+    redraw: text("redraw").$type<SubstackRedraw>(),
+    redrawNote: text("redraw_note"),
+    redrawnAt: timestamp("redrawn_at", { withTimezone: true }),
+    originalFile: bytea("original_file"),
+    originalMime: text("original_mime"),
     /** Clerk user ids, and the name shown beside the chart. */
     uploadedBy: text("uploaded_by").notNull(),
     uploadedByName: text("uploaded_by_name").notNull(),

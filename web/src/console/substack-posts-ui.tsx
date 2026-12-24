@@ -7,7 +7,8 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import type { SubstackPostKind } from "@/db/schema/substack-posts";
 import type { ActResult, PostDetails, SubstackPost } from "@/substack-posts/posts";
 import { dateFormat } from "./format";
-import { KIND_LIST, KINDS, THEMES, ZONE } from "./substack-calendar";
+import { REDRAWS_ON } from "@/collectors/freeze";
+import { KIND_LIST, KINDS, pictureSrc, THEMES, ZONE } from "./substack-calendar";
 import { judgeAction, saveDetailsAction, saveNoteAction, scheduleAction } from "./substack-posts-actions";
 import { VisualZoom } from "./visual-zoom";
 
@@ -117,10 +118,31 @@ export function useAct() {
 
 const Picture = ({ post }: { post: SubstackPost }) =>
   post.picture ? (
-  <VisualZoom src={`/api/substack-posts/${post.id}`} video={false} whole title={post.title} alt={post.title} downloadHref={`/api/substack-posts/${post.id}?download=1`} />
+    <div className="flex flex-col gap-1.5">
+      <VisualZoom src={pictureSrc(post)} video={false} whole title={post.title} alt={post.title} downloadHref={`/api/substack-posts/${post.id}?download=1`} />
+      <Redraw post={post} />
+    </div>
   ) : post.pictureName ? (
     <AddPicture post={post} />
   ) : null;
+
+/** Where the Dualis redraw a Like asked for stands (`desk/redraw.ts`). */
+function Redraw({ post }: { post: SubstackPost }) {
+  if (!post.redraw) return null;
+  const line = "m-0 text-sm text-kumo-subtle";
+  if (post.redraw === "done")
+    return (
+      <p className={line}>
+        Dualis style ·{" "}
+        <a href={`/api/substack-posts/${post.id}?original=1`} target="_blank" rel="noreferrer" className="text-kumo-link">
+          Original ↗
+        </a>
+      </p>
+    );
+  if (post.redraw === "failed") return <p className={line}>Not redrawn: {post.redrawNote}</p>;
+  if (post.redraw === "drawing") return <p className={line}>Redrawing in Dualis style…</p>;
+  return <p className={line}>{REDRAWS_ON ? "Dualis redraw queued" : "Dualis redraw queued, redraws are off for now"}</p>;
+}
 
 /** A post brought in without its picture: pick it here, or drop every file at once on « Upload charts » (matched by name). */
 function AddPicture({ post }: { post: SubstackPost }) {
