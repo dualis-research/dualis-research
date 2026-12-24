@@ -23,8 +23,8 @@ import {
 } from "@phosphor-icons/react";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
-import type { SubstackPostKind } from "@/db/schema/substack-posts";
-import { byHand, compose, substackStill, toSend } from "@/substack-posts/compose";
+import { COPY_CHANNELS, type SubstackPostKind } from "@/db/schema/substack-posts";
+import { byHand, CHANNEL_NAME, compose, inBuffer, substackStill, toSend, toSendOn } from "@/substack-posts/compose";
 import type { SubstackPost } from "@/substack-posts/posts";
 import { CopyButton } from "./content-ui";
 import { dateFormat } from "./format";
@@ -47,18 +47,22 @@ const dayMonth = (d: Date) => dateFormat("en-GB", { day: "numeric", month: "shor
 const placed = (p: SubstackPost): Placed[] => (p.scheduledFor ? [{ id: p.id, kind: p.kind, theme: p.theme, at: p.scheduledFor }] : []);
 
 type State = { label: string; icon: Icon; tone: string };
-/** Where a post stands on Substack, in two or three words. */
+/** Where a post stands on Substack, then on X and LinkedIn, in two or three words. */
 function stateOf(p: SubstackPost, now: Date): State {
-  if (p.status === "posted") return { label: "Posted", icon: CheckCircleIcon, tone: "text-kumo-success" };
+  const failed = COPY_CHANNELS.filter((c) => p.copies[c]?.bufferError).map((c) => CHANNEL_NAME[c]);
+  if (p.status === "posted") return failed.length ? { label: `Not on ${failed.join(", ")}`, icon: WarningIcon, tone: "text-kumo-danger" } : { label: "Posted", icon: CheckCircleIcon, tone: "text-kumo-success" };
   const still = substackStill(p);
   if (still) return { label: `Substack: ${dayMonth(still)}, ${time(still)}`, icon: WarningIcon, tone: "text-kumo-warning" };
   if (p.onSubstack) return { label: "On Substack", icon: CheckCircleIcon, tone: "text-kumo-success" };
   if (byHand(p.kind)) return { label: "Post by hand", icon: HandIcon, tone: "text-kumo-subtle" };
-  const todo = toSend(p, now);
+  const todo = toSendOn(p, "substack", now);
   if (todo === "move") return { label: "Moved, not updated", icon: WarningIcon, tone: "text-kumo-warning" };
   if (todo === "remove") return { label: "Still on Substack", icon: WarningIcon, tone: "text-kumo-warning" };
   if (p.bufferError) return { label: "Not sent", icon: WarningIcon, tone: "text-kumo-danger" };
-  if (p.bufferId) return { label: "On Substack", icon: CheckCircleIcon, tone: "text-kumo-success" };
+  if (failed.length) return { label: `Not on ${failed.join(", ")}`, icon: WarningIcon, tone: "text-kumo-danger" };
+  const others = toSend(p, now);
+  if (p.bufferId && others.length) return { label: `Not on ${others.map((t) => CHANNEL_NAME[t.channel]).join(", ")} yet`, icon: WarningIcon, tone: "text-kumo-warning" };
+  if (p.bufferId) return { label: ["Substack", ...COPY_CHANNELS.filter((c) => p.copies[c]?.bufferId).map((c) => CHANNEL_NAME[c])].join(", "), icon: CheckCircleIcon, tone: "text-kumo-success" };
   if (p.scheduledFor && p.scheduledFor <= now) return { label: "Time passed", icon: WarningIcon, tone: "text-kumo-warning" };
   return { label: "Not sent yet", icon: ClockIcon, tone: "text-kumo-subtle" };
 }
@@ -256,7 +260,7 @@ function PostDialog({ post, now, connected, place, onClose }: { post: SubstackPo
               Open link
             </Button>
           )}
-          {can && !post.bufferId && !post.onSubstack && (
+          {can && !inBuffer(post) && !post.onSubstack && (
             <Button variant="secondary" disabled={pending} onClick={() => act(() => markPostedAction(post.id, post.version), onClose)}>
               Mark as posted
             </Button>
@@ -272,12 +276,12 @@ function PostDialog({ post, now, connected, place, onClose }: { post: SubstackPo
             </Button>
           )}
           {can && !post.onSubstack && (
-            <Button variant="ghost" disabled={pending || (Boolean(post.bufferId) && !connected)} onClick={() => act(() => unscheduleAction(post.id, post.version), onClose)}>
+            <Button variant="ghost" disabled={pending || (inBuffer(post) && !connected)} onClick={() => act(() => unscheduleAction(post.id, post.version), onClose)}>
               Back to writing
             </Button>
           )}
         </div>
-        <Problem text={error ?? post.bufferError} />
+        <Problem text={error ?? ([post.bufferError, ...COPY_CHANNELS.map((c) => post.copies[c]?.bufferError && `${CHANNEL_NAME[c]}: ${post.copies[c]!.bufferError}`)].filter(Boolean).join("\n") || null)} />
       </Dialog>
     </Dialog.Root>
   );
@@ -351,11 +355,11 @@ function Calendar({ posts: saved, approver, connected, now }: { posts: SubstackP
     place(shuffleWeek({ monday, now, movable: mine.flatMap(placed), ready, fixed }));
   };
 
-  const todo = posts.filter((p) => toSend(p, now)).sort((a, b) => (a.scheduledFor?.getTime() ?? 0) - (b.scheduledFor?.getTime() ?? 0));
+  const todo = posts.filter((p) => toSend(p, now).length).sort((a, b) => (a.scheduledFor?.getTime() ?? 0) - (b.scheduledFor?.getTime() ?? 0));
   /** Moved or removed here, still at its old time in Substack's own scheduler. */
   const byPerson = posts.filter((p) => movable(p, now) && substackStill(p));
   const changes = todo.length + byPerson.length;
-  /** Makes Substack match the calendar: what was added, moved or taken off since the last click. */
+  /** Makes Substack, X and LinkedIn match the calendar: what was added, moved or taken off since the last click. */
   const update = async () => {
     setFailed(null);
     setTold(null);
@@ -381,7 +385,7 @@ function Calendar({ posts: saved, approver, connected, now }: { posts: SubstackP
     }
     setSending(null);
     if (errors.length) setFailed([`${done} of ${todo.length} updated.`, ...errors].join("\n"));
-    else setTold(`Substack is updated: ${done === 1 ? "1 post" : `${done} posts`}.`);
+    else setTold(`Substack, X and LinkedIn are updated: ${done === 1 ? "1 post" : `${done} posts`}.`);
     router.refresh();
   };
 

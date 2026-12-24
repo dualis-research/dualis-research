@@ -1,4 +1,4 @@
-import { boolean, customType, index, integer, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { boolean, customType, index, integer, primaryKey, text, timestamp, uuid } from "drizzle-orm/pg-core";
 import { app } from "./app";
 
 const bytea = customType<{ data: Buffer; driverData: Buffer | Uint8Array | string }>({
@@ -69,4 +69,26 @@ export const substackPosts = app.table(
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index("substack_posts_status").on(t.status, t.uploadedAt)],
+);
+
+/** Where the same post also goes, beside Substack (Thierry 2026-12-24: « connect to x and linkedin (dualis , not thierry) »). */
+export const COPY_CHANNELS = ["x", "linkedin"] as const;
+export type CopyChannel = (typeof COPY_CHANNELS)[number];
+
+/** The post's copy on X or LinkedIn: what Buffer holds for it, read like the `buffer*` columns above. No row = never sent there. */
+export const substackPostCopies = app.table(
+  "substack_post_copies",
+  {
+    postId: uuid("post_id")
+      .notNull()
+      .references(() => substackPosts.id, { onDelete: "cascade" }),
+    channel: text("channel").$type<CopyChannel>().notNull(),
+    bufferId: text("buffer_id"),
+    bufferFor: timestamp("buffer_for", { withTimezone: true }),
+    bufferClaimedAt: timestamp("buffer_claimed_at", { withTimezone: true }),
+    bufferError: text("buffer_error"),
+    /** Out there: never sent again, whatever becomes of the Substack one. */
+    postedAt: timestamp("posted_at", { withTimezone: true }),
+  },
+  (t) => [primaryKey({ columns: [t.postId, t.channel] })],
 );
