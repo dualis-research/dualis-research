@@ -330,14 +330,30 @@ function NoteField({ post, rows }: { post: SubstackPost; rows: number }) {
   );
 }
 
+/** [x] in a card's corner (Antoine 2026-12-25): straight into the « Disliked » drawer, from review or from Notes; « Back to review » brings it back. */
+const Remove = ({ post, disabled, act }: { post: SubstackPost; disabled: boolean; act: ReturnType<typeof useAct>["act"] }) => (
+  <Button
+    variant="secondary"
+    shape="square"
+    size="sm"
+    icon={XIcon}
+    aria-label={`Remove ${post.title}`}
+    title="Remove (goes to Disliked)"
+    className="absolute top-2 right-2 z-10"
+    disabled={disabled}
+    onClick={() => act(() => judgeAction(post.id, post.version, "disliked"))}
+  />
+);
+
 /** One draft chart. Like sends it to Notes, Dislike to the « Disliked » drawer at the bottom of the page. */
 export function DraftChart({ post }: { post: SubstackPost }) {
   const { pending, error, act } = useAct();
   const judge = (v: "liked" | "disliked" | "draft") => act(() => judgeAction(post.id, post.version, v));
   return (
-    <article className={`${CARD} flex flex-col gap-3`}>
+    <article className={`${CARD} relative flex flex-col gap-3`}>
+      {post.status !== "disliked" && <Remove post={post} disabled={pending} act={act} />}
       <Picture post={post} />
-      <div className="flex flex-col gap-0.5">
+      <div className={`flex flex-col gap-0.5 ${post.picture || post.pictureName ? "" : "pr-10"}`}>
         <h2 className="m-0 text-base font-medium break-words text-kumo-strong">{post.title}</h2>
         <p className="m-0 text-sm text-kumo-subtle">{uploaded(post)}</p>
       </div>
@@ -368,10 +384,11 @@ export function NoteEditor({ post }: { post: SubstackPost }) {
   const { text, version, changed, setText, done } = useNoteEdit(post);
 
   return (
-    <article className={`${CARD} grid gap-5 ${post.picture || post.pictureName ? "md:grid-cols-[minmax(0,360px)_minmax(0,1fr)]" : ""}`}>
+    <article className={`${CARD} relative grid gap-5 ${post.picture || post.pictureName ? "md:grid-cols-[minmax(0,360px)_minmax(0,1fr)]" : ""}`}>
+      <Remove post={post} disabled={pending} act={act} />
       <Picture post={post} />
       <div className="flex min-w-0 flex-col gap-3">
-        <div className="flex flex-col gap-0.5">
+        <div className="flex flex-col gap-0.5 pr-10">
           <h2 className="m-0 text-base font-medium break-words text-kumo-strong">{post.title}</h2>
           <p className="m-0 text-sm text-kumo-subtle">{uploaded(post)}</p>
         </div>
