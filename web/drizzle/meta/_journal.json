@@ -617,6 +617,13 @@
       "when": 1798112618971,
       "tag": "0087_substack-redraw",
       "breakpoints": true
+    },
+    {
+      "idx": 88,
+      "version": "7",
+      "when": 1798189835982,
+      "tag": "0088_substack-note-draft",
+      "breakpoints": true
     }
   ]
 }

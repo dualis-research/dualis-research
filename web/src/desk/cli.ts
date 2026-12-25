@@ -1,11 +1,12 @@
 import { queueAfterResults } from "@/collectors/dimensions/earnings-saves";
 import { connectedRoot } from "@/collectors/dimensions/onedrive/shared";
-import { buildsAllowed, documentsAllowed, modelUpdatesAllowed, redrawsAllowed, refreshAllowed } from "@/collectors/freeze";
+import { buildsAllowed, documentsAllowed, modelUpdatesAllowed, notesAllowed, redrawsAllowed, refreshAllowed } from "@/collectors/freeze";
 import { connectNode } from "@/db/node";
 import { accessToken } from "@/onedrive/auth";
 import { Drive } from "@/onedrive/graph";
 import { buildRequest, deskEnv } from "./build";
 import { saveBuild } from "./onedrive";
+import { runNotes } from "./note";
 import { redrawChart, runRedraws } from "./redraw";
 import { refreshRequest } from "./refresh";
 import { resultsRequest } from "./results";
@@ -19,6 +20,16 @@ import type { BuildKind } from "@/db/schema/builds";
  * (Thierry 2026-12-23: « why do you always wait for server? »), never waiting for the next news check, every 6 hours. Does nothing while builds are off (freeze.ts).
  */
 async function main() {
+  // The notes of liked Substack pictures (`note.ts`): their own switch, first (one short call each).
+  if (notesAllowed()) {
+    const { db, close } = connectNode();
+    try {
+      const done = await runNotes(db, deskEnv(process.env));
+      if (done.length) console.log(`[desk] notes: ${done.join(", ")}`);
+    } finally {
+      await close();
+    }
+  }
   // The Dualis redraws of liked Substack charts (`redraw.ts`): their own switch, before the builds (minutes, not hours).
   // ponytail: picked up at the next 10-minute poll, `wait.ts` watches build requests only; watch redraws there too if a Like must start one at once.
   if (redrawsAllowed()) {

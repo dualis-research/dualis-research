@@ -104,6 +104,14 @@ export const refreshTrial = (o: EarningsSwitches = {}) => earningsTrial({ trial:
  */
 export const REDRAWS_ON = false;
 export const redrawsAllowed = (on = REDRAWS_ON) => on;
+/**
+ * The note Claude writes for a liked picture with no note yet (`desk/note.ts`, Antoine 2026-12-25: « when i like a
+ * picture i want you to write a comment on the note in the same writing style as the other dualis substack post in the
+ * last 10 days »): one Sonnet call on the subscription, so OFF while compute is frozen until Thierry allows it (a PR
+ * setting `NOTES_ON`). Likes still queue the note meanwhile; nothing writes it.
+ */
+export const NOTES_ON = false;
+export const notesAllowed = (on = NOTES_ON) => on;
 /** The watchlist news email: what the morning email (and the urgent one) read, nothing else. */
 export const EMAIL_RUNS = ["daily-email", "news-alert"] as const;
 export const EMAIL_SCAN = ["news", "filings", "translate"] as const;
