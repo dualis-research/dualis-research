@@ -7,7 +7,7 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import type { SubstackPostKind } from "@/db/schema/substack-posts";
 import type { ActResult, PostDetails, SubstackPost } from "@/substack-posts/posts";
 import { dateFormat } from "./format";
-import { REDRAWS_ON } from "@/collectors/freeze";
+import { NOTES_ON, REDRAWS_ON } from "@/collectors/freeze";
 import { KIND_LIST, KINDS, pictureSrc, THEMES, ZONE } from "./substack-calendar";
 import { judgeAction, saveDetailsAction, saveNoteAction, scheduleAction } from "./substack-posts-actions";
 import { VisualZoom } from "./visual-zoom";
@@ -121,6 +121,7 @@ const Picture = ({ post }: { post: SubstackPost }) =>
     <div className="flex flex-col gap-1.5">
       <VisualZoom src={pictureSrc(post)} video={false} whole title={post.title} alt={post.title} downloadHref={`/api/substack-posts/${post.id}?download=1`} />
       <Redraw post={post} />
+      <NoteDraft post={post} />
     </div>
   ) : post.pictureName ? (
     <AddPicture post={post} />
@@ -142,6 +143,15 @@ function Redraw({ post }: { post: SubstackPost }) {
   if (post.redraw === "failed") return <p className={line}>Not redrawn: {post.redrawNote}</p>;
   if (post.redraw === "drawing") return <p className={line}>Redrawing in Dualis style…</p>;
   return <p className={line}>{REDRAWS_ON ? "Dualis redraw queued" : "Dualis redraw queued, redraws are off for now"}</p>;
+}
+
+/** Where the note Claude writes for a liked picture stands (`desk/note.ts`); once written it is the note, nothing to say. */
+function NoteDraft({ post }: { post: SubstackPost }) {
+  const line = "m-0 text-sm text-kumo-subtle";
+  if (post.noteDraft === "failed") return <p className={line}>Note not written: {post.noteDraftError}</p>;
+  if (post.noteDraft === "writing") return <p className={line}>Writing the note…</p>;
+  if (post.noteDraft === "queued") return <p className={line}>{NOTES_ON ? "Note queued" : "Note queued, note writing is off for now"}</p>;
+  return null;
 }
 
 /** A post brought in without its picture: pick it here, or drop every file at once on « Upload charts » (matched by name). */

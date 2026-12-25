@@ -18,6 +18,10 @@ export type SubstackPostKind = (typeof SUBSTACK_POST_KINDS)[number];
 export const SUBSTACK_REDRAWS = ["queued", "drawing", "done", "failed"] as const;
 export type SubstackRedraw = (typeof SUBSTACK_REDRAWS)[number];
 
+/** queued = liked with no note, waiting for the desk runner; writing = under way; done = written (or someone wrote one first); failed = see `noteDraftError`. */
+export const SUBSTACK_NOTE_DRAFTS = ["queued", "writing", "done", "failed"] as const;
+export type SubstackNoteDraft = (typeof SUBSTACK_NOTE_DRAFTS)[number];
+
 /**
  * « Substack posts » (Thierry 2026-12-23): a chart proposed for a Substack Note, from its upload to its post, one row.
  * Not `content_drafts` (Claude's drafts from an Idea): these charts and notes are written by people, in the console.
@@ -61,6 +65,13 @@ export const substackPosts = app.table(
     redrawnAt: timestamp("redrawn_at", { withTimezone: true }),
     originalFile: bytea("original_file"),
     originalMime: text("original_mime"),
+    /**
+     * The note Claude writes for a liked picture with no note yet (Antoine 2026-12-25: « when i like a picture i want you to
+     * write a comment on the note in the same writing style as the other dualis substack post in the last 10 days »):
+     * queued by the Like, written by the desk runner (`desk/note.ts`). Same steps as `redraw`; null = never asked.
+     */
+    noteDraft: text("note_draft").$type<SubstackNoteDraft>(),
+    noteDraftError: text("note_draft_error"),
     /** Clerk user ids, and the name shown beside the chart. */
     uploadedBy: text("uploaded_by").notNull(),
     uploadedByName: text("uploaded_by_name").notNull(),

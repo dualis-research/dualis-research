@@ -40,6 +40,8 @@ const shown = {
   redrawNote: substackPosts.redrawNote,
   redrawnAt: substackPosts.redrawnAt,
   original: sql<boolean>`${substackPosts.originalFile} is not null`,
+  noteDraft: substackPosts.noteDraft,
+  noteDraftError: substackPosts.noteDraftError,
   uploadedByName: substackPosts.uploadedByName,
   uploadedAt: substackPosts.uploadedAt,
   updatedAt: substackPosts.updatedAt,
@@ -149,14 +151,19 @@ async function act(db: Db, person: Person, id: string, version: number, from: Su
 
 /**
  * Like moves the chart to Notes; `draft` takes a like or a dislike back. Anyone signed in (Antoine 2026-12-24); approving stays Thierry's.
- * A Like also queues the chart's Dualis redraw, once (`desk/redraw.ts`); taking it back before the runner starts cancels it.
+ * A Like also queues the chart's Dualis redraw, once (`desk/redraw.ts`), and the note Claude writes for a picture that has
+ * none yet (`desk/note.ts`); taking the Like back before the runner starts cancels both.
  */
 export async function judgePost(db: Db, person: Person, id: string, version: number, verdict: "liked" | "disliked" | "draft"): Promise<ActResult> {
   const redraw =
     verdict === "liked"
       ? sql`case when ${substackPosts.redraw} is null and ${substackPosts.kind} = 'chart' and ${substackPosts.file} is not null then 'queued' else ${substackPosts.redraw} end`
       : sql`case when ${substackPosts.redraw} = 'queued' then null else ${substackPosts.redraw} end`;
-  return act(db, person, id, version, ["draft", "disliked", "liked"], { status: verdict, redraw });
+  const noteDraft =
+    verdict === "liked"
+      ? sql`case when ${substackPosts.noteDraft} is null and ${substackPosts.note} = '' and ${substackPosts.file} is not null then 'queued' else ${substackPosts.noteDraft} end`
+      : sql`case when ${substackPosts.noteDraft} = 'queued' then null else ${substackPosts.noteDraft} end`;
+  return act(db, person, id, version, ["draft", "disliked", "liked"], { status: verdict, redraw, noteDraft });
 }
 
 /** Its format, theme and link, until Thierry approves it. */
