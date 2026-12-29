@@ -17,7 +17,7 @@ import type { BuildOutcome } from "./requests";
 
 /**
  * The desk builders, ported from Antoine's Mac desk (`model.sh`, `ic.sh`): Opus builds, a fresh Sonnet checks at least
- * 25 numbers against the sources, one repair round (two for the IC report). Thierry's private documents (his model
+ * 25 numbers against the sources, up to FIX_ROUNDS repair rounds (Antoine 2026-12-29: « do 3 review run and never leave a problem »). Thierry's private documents (his model
  * template, Model Builder, IC outline, process doc) come from `DESK_DOCS_DIR`, never from git. Claude = the server's
  * signed-in subscription (`CLAUDE_OAUTH_TOKEN`, as `llm/complete.ts`), Python = `DESK_PYTHON` (openpyxl, pypdf,
  * python-docx, matplotlib, yfinance), LibreOffice recalculates the workbook (Dockerfile in `deploy/collector`).
@@ -28,6 +28,8 @@ export const HERE = fileURLToPath(new URL(".", import.meta.url));
 export const SKILL = fileURLToPath(new URL("../../../.claude/skills/dualis-charts", import.meta.url));
 export const OPUS = "opus";
 export const SONNET = "sonnet";
+/** Repair rounds after the first check, each followed by a fresh check (Antoine 2026-12-29; NCC: 8 problems, then 4 after one round). */
+export const FIX_ROUNDS = 3;
 export const BUILD_TOOLS = ["Bash", "Read", "Write", "Edit", "Glob", "Grep"];
 const WEB_TOOLS = ["WebSearch", "WebFetch"];
 
@@ -125,6 +127,7 @@ async function buildModel(env: Env, v: Record<string, string>, out: string, ask:
 3. Check share counts and per-share numbers across years for splits applied to the wrong year.
 3b. Valuation method (Thierry 2026-12-23): the value is the template's, on the Summary sheet: forecast adjusted earnings times a multiple in the Base, Bull and Bear cases. Each multiple traces to a named peer set (check two peers' multiples yourself on Yahoo Finance via yfinance) with a stated discount or premium. A DCF used as the headline value, a new sheet (DCF, Downside or other), or added rows that are not KPI, revenue-driver or cost-driver rows is a problem. Each Summary row (Sales, Adj. EBIT, Adj. EBITDA, Adj. Net Inc, Norm. FCF) points to the Model row of that label. Customers' prepayments, client money and restricted cash are not in the Cash input.
 4. Check every number in writeup.md against the workbook.
+5. If an earlier check exists (${out}/check (round N).md), first confirm each of its problems is fixed.
 Write ${out}/check.md: a table of every comparison (cell, model, source, match), then a list of problems with the fix. Last line exactly: RESULT PASS or RESULT FAIL <n problems>. Do not edit any other file.`;
   const xlsx = join(out, `${T} Model - ${D}.xlsx`);
   const log = join(out, "builder.jsonl");
@@ -136,10 +139,11 @@ Write ${out}/check.md: a table of every comparison (cell, model, source, match),
   await verify();
   if (!(await readdir(out)).includes(`${T} Model - ${D}.xlsx`)) return { status: "failed", note: "the model builder produced no workbook" };
   await checker();
-  if (!(await passed(join(out, "check.md")))) {
-    // one repair round: the builder fixes what the checker found, then the checker runs again
+  // repair rounds: the builder fixes what the checker found, then a fresh check
+  for (let r = 1; r <= FIX_ROUNDS && !(await passed(join(out, "check.md"))); r++) {
+    await rename(join(out, "check.md"), join(out, `check (round ${r}).md`));
     await ask(env, {
-      prompt: `${prompt}\n\nA second checker found problems, listed in ${out}/check.md. Fix every one in the workbook, sources.csv and writeup.md, rerun verify_model.py until it passes, and keep the old workbook as '${T} Model - ${D} (before fix).xlsx'. Add what you changed and why to build.log.md.`,
+      prompt: `${prompt}\n\nA second checker found problems, listed in ${out}/check (round ${r}).md. Fix every one in the workbook, sources.csv and writeup.md, rerun verify_model.py until it passes, and keep the workbook as it was as '${T} Model - ${D} (before fix ${r}).xlsx'. Add what you changed and why to build.log.md.`,
       model: OPUS,
       tools,
       cwd: out,
@@ -148,10 +152,10 @@ Write ${out}/check.md: a table of every comparison (cell, model, source, match),
     await checker();
   }
   const verified = await verify();
-  if (verified && (await passed(join(out, "check.md")))) return { status: "ready", note: "model verified twice", file: xlsx };
+  if (verified && (await passed(join(out, "check.md")))) return { status: "ready", note: "model checked and passed", file: xlsx };
   return {
     status: "needs_review",
-    note: `model: the second AI still found ${await problems(join(out, "check.md"))} problem(s) after one repair round${verified ? "" : "; the built-in checks also failed"}`,
+    note: `model: the second AI still found ${await problems(join(out, "check.md"))} problem(s) after ${FIX_ROUNDS} repair rounds${verified ? "" : "; the built-in checks also failed"}`,
     file: xlsx,
   };
 }
@@ -182,8 +186,8 @@ Write ${out}/check.md: a coverage checklist (bullet, answered yes/no), a table o
   await ask(env, { prompt, model: OPUS, tools, cwd: out, log });
   if (!(await readFile(report, "utf8").catch(() => "")).trim()) return { status: "failed", note: "the IC writer produced no report" };
   await checker();
-  // up to two repair rounds (first CVEO run 2026-12-19: one round left 8 small problems)
-  for (const r of [1, 2]) {
+  // repair rounds (first CVEO run 2026-12-19: one round left 8 small problems)
+  for (let r = 1; r <= FIX_ROUNDS; r++) {
     if (await passed(join(out, "check.md"))) break;
     await writeFile(join(out, `report (before fix ${r}).md`), await readFile(report));
     await rename(join(out, "check.md"), join(out, `check (round ${r}).md`));
@@ -203,7 +207,7 @@ Write ${out}/check.md: a coverage checklist (bullet, answered yes/no), a table o
   } catch (err) {
     return { status: "failed", note: `IC report: Word conversion failed: ${err instanceof Error ? err.message.slice(0, 200) : err}` };
   }
-  if (await passed(join(out, "check.md"))) return { status: "ready", note: "IC report checked twice", file: docx };
+  if (await passed(join(out, "check.md"))) return { status: "ready", note: "IC report checked and passed", file: docx };
   return { status: "needs_review", note: `IC report: the second AI still found ${await problems(join(out, "check.md"))} problem(s) after the repair rounds`, file: docx };
 }
 

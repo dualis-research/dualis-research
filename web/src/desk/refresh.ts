@@ -7,7 +7,7 @@ import type { BuildRequest } from "@/db/schema/builds";
 import * as gold from "@/db/schema/gold";
 import type { Db } from "@/db/types";
 import { safeName } from "@/onedrive/rules";
-import { BUILD_TOOLS, claude, type Env, exportInputs, fill, HERE, OPUS, passed, problems, run, SKILL, SONNET } from "./build";
+import { BUILD_TOOLS, claude, type Env, exportInputs, FIX_ROUNDS, fill, HERE, OPUS, passed, problems, run, SKILL, SONNET } from "./build";
 import { type CompanyFile, companyFiles, type FileDrive, NEEDS_REVIEW, newestFirst, readable, shelved } from "./model";
 import { askModel, readModel, writePrice } from "./read-model";
 import { DOCX, uploadFresh } from "./onedrive";
@@ -19,7 +19,7 @@ import { exportReports, updatedName } from "./update";
  * date shown »), last of the chain: after the model and the « Latest update », from both. Claude only lists the
  * paragraphs and pictures that are out of date (`edits.json`); `refresh_report.py` puts them in a NEW Word file, so his
  * hand edits and everything still right stay word for word, with the date under the title and each change listed at the
- * end. A fresh Sonnet checks, one repair round. No IC report, or no clear model = nothing done.
+ * end. A fresh Sonnet checks, up to FIX_ROUNDS repair rounds. No IC report, or no clear model = nothing done.
  */
 const REFRESH = join(HERE, "refresh_report.py");
 
@@ -92,10 +92,10 @@ Write ${checkFile}: a table of every number checked, then a list of problems wit
 
   await write();
   let result = await round();
-  if (result && !result.ok) {
-    await rename(checkFile, join(out, "check (round 1).md")).catch(() => {});
-    await rename(updated, join(base, "updated (round 1).docx")).catch(() => {});
-    await write(`\n\nYour first list had problems: ${result.why}. If ${out}/check (round 1).md exists, it lists them. Fix every one in edits.json, which still applies to the report as it was.`);
+  for (let r = 1; result && !result.ok && r <= FIX_ROUNDS; r++) {
+    await rename(checkFile, join(out, `check (round ${r}).md`)).catch(() => {});
+    await rename(updated, join(base, `updated (round ${r}).docx`)).catch(() => {});
+    await write(`\n\nYour last list had problems: ${result.why}. If ${out}/check (round ${r}).md exists, it lists them. Fix every one in edits.json, which still applies to the report as it was.`);
     result = await round();
   }
   const used = { modelUrl: model.webUrl ?? null, modelItemId: model.id };

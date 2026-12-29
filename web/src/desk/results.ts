@@ -8,7 +8,7 @@ import * as gold from "@/db/schema/gold";
 import type { Db } from "@/db/types";
 import { safeName } from "@/onedrive/rules";
 import { thesesOf } from "@/theses/bank";
-import { BUILD_TOOLS, claude, type Env, exportInputs, fill, HERE, OPUS, passed, problems, run, secCik, SKILL, SONNET } from "./build";
+import { BUILD_TOOLS, claude, type Env, exportInputs, FIX_ROUNDS, fill, HERE, OPUS, passed, problems, run, secCik, SKILL, SONNET } from "./build";
 import { companyFiles, type FileDrive, readable } from "./model";
 import { saveReport } from "./onedrive";
 import { askModel, readModel, writePrice } from "./read-model";
@@ -21,7 +21,7 @@ import { exportReports } from "./update";
  * « against the thesis in the console »): one short Word document per results report, in the company folder's « Report ».
  * Opus writes it from the saved reports and the company's one model, right after its update (`claimNext` keeps the
  * order): the model's normalized profit is the only « adjusted » one, and its value is shown before and after (Thierry
- * 2026-12-23). No model, or no clear one = the document without them. A fresh Sonnet checks every number, one repair round.
+ * 2026-12-23). No model, or no clear one = the document without them. A fresh Sonnet checks every number, up to FIX_ROUNDS repair rounds.
  */
 export const PERIOD = /^(?:(?:Q[1-4]|H[12]|9M|FY) (?:FY)?20\d\d|FY20\d\d)$/;
 export const resultsTitle = (period: string) => `Latest update - ${period}`;
@@ -85,10 +85,10 @@ Write ${checkFile}: a table of every number checked (claim, document, source, ma
 
   await write();
   let wrong = await round();
-  if (wrong) {
+  for (let r = 1; wrong && r <= FIX_ROUNDS; r++) {
     // A round that ends before the checker must not be judged on the last round's check.
-    await rename(checkFile, join(out, "check (round 1).md")).catch(() => {});
-    await write(`\n\nYour first version had problems: ${wrong}. If ${out}/check (round 1).md exists, it lists them. Fix every one in the files already in ${out}.`);
+    await rename(checkFile, join(out, `check (round ${r}).md`)).catch(() => {});
+    await write(`\n\nYour last version had problems: ${wrong}. If ${out}/check (round ${r}).md exists, it lists them. Fix every one in the files already in ${out}.`);
     wrong = await round();
   }
   if (!PERIOD.test(await period()) || !(await readFile(report, "utf8").catch(() => "")).trim()) return { status: "failed", note: `Latest update not written: ${wrong}` };
