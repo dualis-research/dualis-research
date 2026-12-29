@@ -190,8 +190,8 @@ with zipfile.ZipFile(sys.argv[1], "w") as o:
       expect(uploads).toEqual([{ parentId: "md", name: `MNRO model - results ${new Date().toISOString().slice(0, 10)}.xlsx` }]);
       expect(prompts[0]).not.toMatch(/\{[A-Z0-9_]+\}/);
     });
-    it("one repair round; still wrong = saved as needs review", async () => {
-      const { prompts, outcome } = await go([[{ sheet: "Model", cell: "D2", value: 1, source: "x" }], Q3], ["RESULT FAIL 2 problems"]);
+    it("three repair rounds; still wrong = saved as needs review", async () => {
+      const { prompts, outcome } = await go([[{ sheet: "Model", cell: "D2", value: 1, source: "x" }], Q3, Q3, Q3], ["RESULT FAIL 2 problems", "RESULT FAIL 1 problems", "RESULT FAIL 1 problems"]);
       expect(prompts[1]).toMatch(/refused: Model!D2: the cell already holds 120/);
       expect(outcome).toMatchObject({ status: "needs_review" });
       expect(uploads[0].name).toMatch(/\(needs review\)\.xlsx$/);

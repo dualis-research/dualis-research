@@ -88,11 +88,12 @@ describe("the « Latest update » document (Claude faked)", { timeout: 60_000 },
     expect(await latestDocument(db, "MNRO", ["build", "refresh"])).toBeNull();
   });
 
-  it.runIf(docx)("one repair round; still wrong = needs review, said in the name; no thesis = said to the checker", async () => {
-    const { prompts, outcome, inputs } = await go(["Q3 2026", "Q3 2026"], ["RESULT FAIL 2 problems", "RESULT FAIL 1 problems"]);
+  it.runIf(docx)("three repair rounds; still wrong = needs review, said in the name; no thesis = said to the checker", async () => {
+    const { prompts, outcome, inputs } = await go(["Q3 2026", "Q3 2026", "Q3 2026", "Q3 2026"], ["RESULT FAIL 2 problems", "RESULT FAIL 1 problems", "RESULT FAIL 1 problems", "RESULT FAIL 1 problems"]);
     expect(outcome.status).toBe("needs_review");
     expect(uploads).toEqual(["Report/Latest update - Q3 2026 (needs review).docx"]);
-    expect(prompts).toHaveLength(4);
+    expect(prompts).toHaveLength(8);
+    expect(prompts[6]).toContain("check (round 3).md");
     expect(prompts[1]).toContain("There is no thesis for this company");
     expect(existsSync(join(inputs, "thesis.md"))).toBe(false);
   });
