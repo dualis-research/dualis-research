@@ -99,18 +99,18 @@ export const refreshTrial = (o: EarningsSwitches = {}) => earningsTrial({ trial:
 
 /**
  * The Dualis redraw of a liked Substack chart (`desk/redraw.ts`, Antoine 2026-12-24: « only clicking on like should
- * convert them into dualis style »): Claude on the subscription, so OFF while compute is frozen until Thierry allows it
- * (a PR setting `REDRAWS_ON`). Likes still queue redraws meanwhile; nothing draws them.
+ * convert them into dualis style »): Claude on the subscription. ON since 2026-12-29 (Antoine: « turn on redraws and notes »,
+ * his own feature, no Thierry sign-off needed); runs while the rest of the compute is frozen.
  */
-export const REDRAWS_ON = false;
+export const REDRAWS_ON = true;
 export const redrawsAllowed = (on = REDRAWS_ON) => on;
 /**
  * The note Claude writes for a liked picture with no note yet (`desk/note.ts`, Antoine 2026-12-25: « when i like a
  * picture i want you to write a comment on the note in the same writing style as the other dualis substack post in the
- * last 10 days »): one Sonnet call on the subscription, so OFF while compute is frozen until Thierry allows it (a PR
- * setting `NOTES_ON`). Likes still queue the note meanwhile; nothing writes it.
+ * last 10 days »): one Sonnet call on the subscription. ON since 2026-12-29 (Antoine: « turn on redraws and
+ * notes », his own feature); runs while the rest of the compute is frozen.
  */
-export const NOTES_ON = false;
+export const NOTES_ON = true;
 export const notesAllowed = (on = NOTES_ON) => on;
 /** The watchlist news email: what the morning email (and the urgent one) read, nothing else. */
 export const EMAIL_RUNS = ["daily-email", "news-alert"] as const;
