@@ -72,6 +72,9 @@ order) or `dc.style(ax)` (`.text`, `.axis`, `.grid`, `.muted`, `.long`, `.short`
 Segments over years (revenue by segment or service line): connected stacked bars, never plain stacked bars (Antoine
 2026-12-30). After each segment's `ax.bar`, join its top and bottom to the same segment in the next bar with
 `ax.fill_between([x[i] + w/2, x[i+1] - w/2], [bottom_i, bottom_next], [top_i, top_next], color=c, alpha=0.3, lw=0, zorder=1)`.
+Delivery against guidance: an earnings-style dot chart, never paired bars (Antoine 2026-12-30). One column per guidance,
+hollow dot = guided (`facecolors="none", edgecolors=s.muted`), filled dot = delivered in `s.long` (met or beat) or
+`s.short` (missed), a thin `s.grid` line between them, amounts and % targets in two stacked rows (`dc.figure(theme, 2, 1)`).
 
 Example combo:
 ```python
