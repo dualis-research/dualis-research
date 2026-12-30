@@ -69,6 +69,10 @@ area charts): draw it in plain matplotlib on the axis from `dc.figure()`, take c
 order) or `dc.style(ax)` (`.text`, `.axis`, `.grid`, `.muted`, `.long`, `.short`), call `dc.set_unit`, then
 `dc.finish`. That keeps it on-brand whatever the shape.
 
+Segments over years (revenue by segment or service line): connected stacked bars, never plain stacked bars (Antoine
+2026-12-30). After each segment's `ax.bar`, join its top and bottom to the same segment in the next bar with
+`ax.fill_between([x[i] + w/2, x[i+1] - w/2], [bottom_i, bottom_next], [top_i, top_next], color=c, alpha=0.3, lw=0, zorder=1)`.
+
 Example combo:
 ```python
 L = ["FY23", "FY24", "FY25", "FY26E"]
