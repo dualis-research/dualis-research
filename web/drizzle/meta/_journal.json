@@ -621,8 +621,15 @@
     {
       "idx": 88,
       "version": "7",
-      "when": 1798124826380,
-      "tag": "0088_substack-copies",
+      "when": 1798189835982,
+      "tag": "0088_substack-note-draft",
+      "breakpoints": true
+    },
+    {
+      "idx": 89,
+      "version": "7",
+      "when": 1798910235403,
+      "tag": "0089_substack-copies",
       "breakpoints": true
     }
   ]

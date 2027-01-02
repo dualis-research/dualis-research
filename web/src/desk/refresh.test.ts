@@ -127,8 +127,8 @@ describe.runIf(tools)("the IC report after new results (Claude faked)", { timeou
     expect(again).toMatchObject({ log: 2, tables: 2 });
   });
 
-  it("a wrong list is refused and repaired once; still wrong = needs review, said in the name", async () => {
-    const { outcome, prompts } = await go([() => ({ paragraphs: [{ n: 1, old: "not it", new: "x", source: "y" }] }), EDITS], ["RESULT FAIL 1 problems"]);
+  it("a wrong list is refused and repaired, up to three rounds; still wrong = needs review, said in the name", async () => {
+    const { outcome, prompts } = await go([() => ({ paragraphs: [{ n: 1, old: "not it", new: "x", source: "y" }] }), EDITS, EDITS, EDITS], ["RESULT FAIL 1 problems", "RESULT FAIL 1 problems", "RESULT FAIL 1 problems"]);
     expect(prompts[1]).toContain("paragraph 1: « old » is not its text");
     expect(outcome.status).toBe("needs_review");
     expect(uploads[0].name).toMatch(/\(needs review\)\.docx$/);

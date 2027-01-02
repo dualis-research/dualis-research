@@ -59,7 +59,7 @@ describe("the « Latest update » document (Claude faked)", { timeout: 60_000 },
     const ask = (async (_env, o) => {
       prompts.push(o.prompt);
       if (o.model === "opus") {
-        writeFileSync(join(o.cwd, "report.md"), "# Monro (MNRO): Latest update - Q3 2026\n\nDualis Research\n\n## In short\n\n- Revenue rose.\n");
+        writeFileSync(join(o.cwd, "report.md"), "# Monro (MNRO): Latest update - Q3 2026\n\nDualis Research\n\n## Summary\n\n- Revenue rose.\n");
         writeFileSync(join(o.cwd, "period.txt"), `${periods.shift()}\n`);
       } else writeFileSync(join(o.cwd, "check.md"), verdicts.shift()!);
       return "DONE";
@@ -78,7 +78,7 @@ describe("the « Latest update » document (Claude faked)", { timeout: 60_000 },
     expect(prompts).toHaveLength(2);
     expect(prompts[0]).toContain("There is no model for this company");
     expect(prompts.join()).not.toMatch(/\{[A-Z0-9_]+\}/);
-    expect(readFileSync(join(inputs, "thesis.md"), "utf8")).toBe("Short: margins crack.");
+    expect(readFileSync(join(inputs, "thesis.md"), "utf8")).toMatch(/^Thesis saved \d{4}-\d{2}-\d{2}\.\n\nShort: margins crack\.$/);
     expect(readFileSync(join(inputs, "new/q.htm.md"), "utf8")).toContain("Total revenue 130");
     expect(await latestBuild(db, "MNRO", "results")).toMatchObject({ title: "Latest update - Q3 2026", status: "done" });
     const file = { title: "Latest update - Q3 2026", url: "https://x/doc" };
@@ -88,11 +88,12 @@ describe("the « Latest update » document (Claude faked)", { timeout: 60_000 },
     expect(await latestDocument(db, "MNRO", ["build", "refresh"])).toBeNull();
   });
 
-  it.runIf(docx)("one repair round; still wrong = needs review, said in the name; no thesis = said to the checker", async () => {
-    const { prompts, outcome, inputs } = await go(["Q3 2026", "Q3 2026"], ["RESULT FAIL 2 problems", "RESULT FAIL 1 problems"]);
+  it.runIf(docx)("three repair rounds; still wrong = needs review, said in the name; no thesis = said to the checker", async () => {
+    const { prompts, outcome, inputs } = await go(["Q3 2026", "Q3 2026", "Q3 2026", "Q3 2026"], ["RESULT FAIL 2 problems", "RESULT FAIL 1 problems", "RESULT FAIL 1 problems", "RESULT FAIL 1 problems"]);
     expect(outcome.status).toBe("needs_review");
     expect(uploads).toEqual(["Report/Latest update - Q3 2026 (needs review).docx"]);
-    expect(prompts).toHaveLength(4);
+    expect(prompts).toHaveLength(8);
+    expect(prompts[6]).toContain("check (round 3).md");
     expect(prompts[1]).toContain("There is no thesis for this company");
     expect(existsSync(join(inputs, "thesis.md"))).toBe(false);
   });

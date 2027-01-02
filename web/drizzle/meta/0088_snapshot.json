@@ -1,5 +1,5 @@
 {
-  "id": "6277d1c8-3434-4756-b4c4-d117d0ece880",
+  "id": "e96c725e-4f4f-4a98-9109-2d47e75332de",
   "prevId": "8500c143-5209-4efa-b4df-2ff40c5fe5e8",
   "version": "7",
   "dialect": "postgresql",
@@ -14105,84 +14105,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "app.substack_post_copies": {
-      "name": "substack_post_copies",
-      "schema": "app",
-      "columns": {
-        "post_id": {
-          "name": "post_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "channel": {
-          "name": "channel",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "buffer_id": {
-          "name": "buffer_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "buffer_for": {
-          "name": "buffer_for",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "buffer_claimed_at": {
-          "name": "buffer_claimed_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "buffer_error": {
-          "name": "buffer_error",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "posted_at": {
-          "name": "posted_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "substack_post_copies_post_id_substack_posts_id_fk": {
-          "name": "substack_post_copies_post_id_substack_posts_id_fk",
-          "tableFrom": "substack_post_copies",
-          "tableTo": "substack_posts",
-          "schemaTo": "app",
-          "columnsFrom": [
-            "post_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "substack_post_copies_post_id_channel_pk": {
-          "name": "substack_post_copies_post_id_channel_pk",
-          "columns": [
-            "post_id",
-            "channel"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "app.substack_posts": {
       "name": "substack_posts",
       "schema": "app",
@@ -14323,6 +14245,18 @@
         },
         "original_mime": {
           "name": "original_mime",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "note_draft": {
+          "name": "note_draft",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "note_draft_error": {
+          "name": "note_draft_error",
           "type": "text",
           "primaryKey": false,
           "notNull": false

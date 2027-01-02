@@ -13,7 +13,7 @@ import { onedriveFiles } from "@/db/schema/onedrive";
 import { filings } from "@/db/schema/silver";
 import type { Db } from "@/db/types";
 import { safeName } from "@/onedrive/rules";
-import { BUILD_TOOLS, claude, csv, type Env, fill, HERE, OPUS, passed, problems, run, SONNET, secCik } from "./build";
+import { BUILD_TOOLS, claude, csv, type Env, FIX_ROUNDS, fill, HERE, OPUS, passed, problems, run, SONNET, secCik } from "./build";
 import { companyFiles, type FileDrive, NEEDS_REVIEW, OLD_FORMAT, readable, UNCLEAR } from "./model";
 import { uploadFresh, XLSX } from "./onedrive";
 import { APPLY, askModel, recalculate, writePrice } from "./read-model";
@@ -25,7 +25,7 @@ import type { BuildOutcome } from "./requests";
  * it; the file he works on is never written to. Claude only lists cells (`changes.json`); `apply_update.py` puts them
  * in and nothing else, so every other cell is his by construction, and a sheet of the new file lists each change with
  * its source. The current price, cash, debt and share count typed in the model are refreshed with the quarter (Thierry
- * 2026-12-23), or its upside is measured against an old price. A fresh Sonnet then checks the figures, one repair round, as the builds.
+ * 2026-12-23), or its upside is measured against an old price. A fresh Sonnet then checks the figures, up to FIX_ROUNDS repair rounds, as the builds.
  */
 const XLSM = "application/vnd.ms-excel.sheet.macroEnabled.12";
 
@@ -150,10 +150,10 @@ Write ${checkFile}: a table of every number checked (cell, model, report, match)
 
   await write();
   let result = await round();
-  if (result && !result.ok) {
-    await rename(checkFile, join(out, "check (round 1).md")).catch(() => {});
-    await rename(updated, join(base, `updated (round 1)${ext}`)).catch(() => {});
-    await write(`\n\nYour first list had problems: ${result.why}. If ${out}/check (round 1).md exists, it lists them. Fix every one in changes.json and summary.md.`);
+  for (let r = 1; result && !result.ok && r <= FIX_ROUNDS; r++) {
+    await rename(checkFile, join(out, `check (round ${r}).md`)).catch(() => {});
+    await rename(updated, join(base, `updated (round ${r})${ext}`)).catch(() => {});
+    await write(`\n\nYour last list had problems: ${result.why}. If ${out}/check (round ${r}).md exists, it lists them. Fix every one in changes.json and summary.md.`);
     result = await round();
   }
   if (!result) return { status: "skipped", note: "The model already holds these results", modelUrl: model.webUrl ?? null, modelItemId: model.id };

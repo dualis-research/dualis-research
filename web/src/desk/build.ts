@@ -17,7 +17,7 @@ import type { BuildOutcome } from "./requests";
 
 /**
  * The desk builders, ported from Antoine's Mac desk (`model.sh`, `ic.sh`): Opus builds, a fresh Sonnet checks at least
- * 25 numbers against the sources, one repair round (two for the IC report). Thierry's private documents (his model
+ * 25 numbers against the sources, up to FIX_ROUNDS repair rounds (Antoine 2026-12-29: « do 3 review run and never leave a problem »). Thierry's private documents (his model
  * template, Model Builder, IC outline, process doc) come from `DESK_DOCS_DIR`, never from git. Claude = the server's
  * signed-in subscription (`CLAUDE_OAUTH_TOKEN`, as `llm/complete.ts`), Python = `DESK_PYTHON` (openpyxl, pypdf,
  * python-docx, matplotlib, yfinance), LibreOffice recalculates the workbook (Dockerfile in `deploy/collector`).
@@ -28,6 +28,8 @@ export const HERE = fileURLToPath(new URL(".", import.meta.url));
 export const SKILL = fileURLToPath(new URL("../../../.claude/skills/dualis-charts", import.meta.url));
 export const OPUS = "opus";
 export const SONNET = "sonnet";
+/** Repair rounds after the first check, each followed by a fresh check (Antoine 2026-12-29; NCC: 8 problems, then 4 after one round). */
+export const FIX_ROUNDS = 3;
 export const BUILD_TOOLS = ["Bash", "Read", "Write", "Edit", "Glob", "Grep"];
 const WEB_TOOLS = ["WebSearch", "WebFetch"];
 
@@ -122,8 +124,10 @@ async function buildModel(env: Env, v: Record<string, string>, out: string, ask:
   const check = `You are the second, independent checker of a company model. Folder: ${out} (ticker ${T}, ${NAME}, CIK ${CIK10}). You did not build it; trust nothing in it. Python: ${env.python} -I.
 1. Open the recalculated workbook in ${out}/recalc/ with openpyxl (data_only=True) and sources.csv.
 2. Pick at least 25 historical numbers spread over income statement, balance sheet, cash flow and share counts, across different years. For each, fetch the value yourself from ${src}, and compare (tolerance 0.1 in the model's units).
-3. Check share counts and per-share numbers across years for splits applied to the wrong year; check that the downside case includes taxes owed on any asset sale and other liabilities named in the filings.
+3. Check share counts and per-share numbers across years for splits applied to the wrong year.
+3b. Valuation method (Thierry 2026-12-23): the value is the template's, on the Summary sheet: forecast adjusted earnings times a multiple in the Base, Bull and Bear cases. Each multiple traces to a named peer set (check two peers' multiples yourself on Yahoo Finance via yfinance) with a stated discount or premium. A DCF used as the headline value, a new sheet (DCF, Downside or other), or added rows that are not KPI, revenue-driver or cost-driver rows is a problem. Each Summary row (Sales, Adj. EBIT, Adj. EBITDA, Adj. Net Inc, Norm. FCF) points to the Model row of that label. Customers' prepayments, client money and restricted cash are not in the Cash input.
 4. Check every number in writeup.md against the workbook.
+5. If an earlier check exists (${out}/check (round N).md), first confirm each of its problems is fixed.
 Write ${out}/check.md: a table of every comparison (cell, model, source, match), then a list of problems with the fix. Last line exactly: RESULT PASS or RESULT FAIL <n problems>. Do not edit any other file.`;
   const xlsx = join(out, `${T} Model - ${D}.xlsx`);
   const log = join(out, "builder.jsonl");
@@ -135,10 +139,11 @@ Write ${out}/check.md: a table of every comparison (cell, model, source, match),
   await verify();
   if (!(await readdir(out)).includes(`${T} Model - ${D}.xlsx`)) return { status: "failed", note: "the model builder produced no workbook" };
   await checker();
-  if (!(await passed(join(out, "check.md")))) {
-    // one repair round: the builder fixes what the checker found, then the checker runs again
+  // repair rounds: the builder fixes what the checker found, then a fresh check
+  for (let r = 1; r <= FIX_ROUNDS && !(await passed(join(out, "check.md"))); r++) {
+    await rename(join(out, "check.md"), join(out, `check (round ${r}).md`));
     await ask(env, {
-      prompt: `${prompt}\n\nA second checker found problems, listed in ${out}/check.md. Fix every one in the workbook, sources.csv and writeup.md, rerun verify_model.py until it passes, and keep the old workbook as '${T} Model - ${D} (before fix).xlsx'. Add what you changed and why to build.log.md.`,
+      prompt: `${prompt}\n\nA second checker found problems, listed in ${out}/check (round ${r}).md. Fix every one in the workbook, sources.csv and writeup.md, rerun verify_model.py until it passes, and keep the workbook as it was as '${T} Model - ${D} (before fix ${r}).xlsx'. Add what you changed and why to build.log.md.`,
       model: OPUS,
       tools,
       cwd: out,
@@ -147,10 +152,10 @@ Write ${out}/check.md: a table of every comparison (cell, model, source, match),
     await checker();
   }
   const verified = await verify();
-  if (verified && (await passed(join(out, "check.md")))) return { status: "ready", note: "model verified twice", file: xlsx };
+  if (verified && (await passed(join(out, "check.md")))) return { status: "ready", note: "model checked and passed", file: xlsx };
   return {
     status: "needs_review",
-    note: `model: the second AI still found ${await problems(join(out, "check.md"))} problem(s) after one repair round${verified ? "" : "; the built-in checks also failed"}`,
+    note: `model: the second AI still found ${await problems(join(out, "check.md"))} problem(s) after ${FIX_ROUNDS} repair rounds${verified ? "" : "; the built-in checks also failed"}`,
     file: xlsx,
   };
 }
@@ -162,10 +167,10 @@ async function buildIc(env: Env, v: Record<string, string>, out: string, ask: ty
   const prompt = fill(await readFile(join(HERE, "ic_prompt.md"), "utf8"), { ...v, OUT: out });
   const tools = [...BUILD_TOOLS, ...WEB_TOOLS];
   const check = `You are the second, independent checker of an initiating coverage report. Folder: ${out} (ticker ${T}, ${NAME}). You did not write it; trust nothing in it. Python: ${env.python} -I.
-1. Coverage: read ${v.DOCS}/IC.docx (python-docx) and check that every bullet is answered in ${out}/report.md (segments, unit economics, KPIs, history, price chart with labeled inflection points, management backgrounds, insider ownership, pay alignment, delivery vs guidance table, insider buys chart, industry CAGR past and forward, value chain, where value accrues, competitors, substitutes, market shares and their trend, comps table).
+1. Coverage: read ${v.DOCS}/IC.docx (python-docx) and check that every bullet is answered in ${out}/report.md (pictures that show what the company sells, segments, unit economics with operating leverage, KPIs, history, price chart with labeled inflection points, management backgrounds, insider ownership, pay alignment, delivery vs guidance table, insider buys chart, industry CAGR past and forward, value chain, where value accrues, competitors, substitutes, market shares and their trend, comps table).
 2. Numbers: pick at least 25 numbers and dated facts spread across all sections. For each, open the source named in ${out}/sources.csv yourself (a document in ${v.INPUTS}/filings, ${v.INPUTS}/prices.csv, the URL, or Yahoo Finance via yfinance; SEC requests need the header "User-Agent: ${v.SEC_UA}") and compare. Check that each labeled price move really happened on that date and that the event named is dated then.
 3. Look at every PNG in ${out}/charts: units on axes, nothing cut off or overlapping, claim titles, Dualis logo.
-3b. Visuals: count the charts and the tables in report.md; flag as a problem every table of numbers that a chart could show (the brief says visuals first: tables only for words) and any report with fewer than 12 exhibits.
+3b. Visuals: count the charts and the tables in report.md; flag as a problem every table of numbers that a chart could show (the brief says visuals first: tables only for words; the delivery vs guidance tables are the allowed exception), every paragraph that strings together 3 or more figure comparisons instead of putting them in a table, and any report with fewer than 12 exhibits. Also a problem (Thierry 2026-12-23): no picture or diagram in the product / service description; no diagram of the value chain or of how the business works; market shares that are not company revenue / market size, or that leave out the listed peers or the rest of the market; delivery vs guidance that keeps guidance a later update replaced (only the latest guidance per year counts) or is drawn as anything but a dot chart (hollow guided, filled delivered, green met, red missed), revenue by segment over years drawn as anything but connected stacked bars, or profit shown as a waterfall or bridge instead of a vertical (top to bottom) Sankey diagram (Antoine 2026-12-30); a unit economics section that does not say how much operating leverage there is and whether margins would rise or fall sharply as revenue moves.
 4. Style: no em dashes or en dashes in report.md, and no lexicon or terms-and-definitions section.
 4b. Sources: every external source must be the company's or a competitor's own filing or report, Yahoo Finance, IBISWorld, a Big 4 firm (Deloitte, PwC, EY, KPMG), a bulge-bracket bank (Goldman Sachs, Morgan Stanley, J.P. Morgan, BofA, Citi, Barclays, UBS, Deutsche Bank) a Big 3 consultancy (McKinsey, BCG, Bain) or a government statistics office or regulator. Any other source (associations, market research firms, news, trade press) is a problem.
 4c. The model: the report uses the company's one model and no other:
@@ -181,8 +186,8 @@ Write ${out}/check.md: a coverage checklist (bullet, answered yes/no), a table o
   await ask(env, { prompt, model: OPUS, tools, cwd: out, log });
   if (!(await readFile(report, "utf8").catch(() => "")).trim()) return { status: "failed", note: "the IC writer produced no report" };
   await checker();
-  // up to two repair rounds (first CVEO run 2026-12-19: one round left 8 small problems)
-  for (const r of [1, 2]) {
+  // repair rounds (first CVEO run 2026-12-19: one round left 8 small problems)
+  for (let r = 1; r <= FIX_ROUNDS; r++) {
     if (await passed(join(out, "check.md"))) break;
     await writeFile(join(out, `report (before fix ${r}).md`), await readFile(report));
     await rename(join(out, "check.md"), join(out, `check (round ${r}).md`));
@@ -202,7 +207,7 @@ Write ${out}/check.md: a coverage checklist (bullet, answered yes/no), a table o
   } catch (err) {
     return { status: "failed", note: `IC report: Word conversion failed: ${err instanceof Error ? err.message.slice(0, 200) : err}` };
   }
-  if (await passed(join(out, "check.md"))) return { status: "ready", note: "IC report checked twice", file: docx };
+  if (await passed(join(out, "check.md"))) return { status: "ready", note: "IC report checked and passed", file: docx };
   return { status: "needs_review", note: `IC report: the second AI still found ${await problems(join(out, "check.md"))} problem(s) after the repair rounds`, file: docx };
 }
 

@@ -74,6 +74,10 @@ describe("Substack posts", () => {
     expect(await listPosts(db, ["draft"])).toHaveLength(0);
     await judgePost(db, thierry, id, 2, "draft");
     expect(await listPosts(db, ["draft"])).toHaveLength(1);
+    // [x] on Notes: a liked one goes straight to Disliked.
+    await judgePost(db, thierry, id, 3, "liked");
+    expect(await judgePost(db, writer, id, 4, "disliked")).toEqual({ ok: true });
+    expect(await post(id)).toMatchObject({ status: "disliked" });
     expect((await addPost(db, writer, { title: "x", file: new TextEncoder().encode("<svg onload=alert(1)>") })).ok).toBe(false);
     const big = new Uint8Array(MAX_FILE_BYTES + 1);
     big.set(PNG);

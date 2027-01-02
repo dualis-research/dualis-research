@@ -7,7 +7,7 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import type { SubstackPostKind } from "@/db/schema/substack-posts";
 import type { ActResult, PostDetails, SubstackPost } from "@/substack-posts/posts";
 import { dateFormat } from "./format";
-import { REDRAWS_ON } from "@/collectors/freeze";
+import { NOTES_ON, REDRAWS_ON } from "@/collectors/freeze";
 import { KIND_LIST, KINDS, pictureSrc, THEMES, ZONE } from "./substack-calendar";
 import { judgeAction, saveDetailsAction, saveNoteAction, scheduleAction } from "./substack-posts-actions";
 import { VisualZoom } from "./visual-zoom";
@@ -121,6 +121,7 @@ const Picture = ({ post }: { post: SubstackPost }) =>
     <div className="flex flex-col gap-1.5">
       <VisualZoom src={pictureSrc(post)} video={false} whole title={post.title} alt={post.title} downloadHref={`/api/substack-posts/${post.id}?download=1`} />
       <Redraw post={post} />
+      <NoteDraft post={post} />
     </div>
   ) : post.pictureName ? (
     <AddPicture post={post} />
@@ -142,6 +143,15 @@ function Redraw({ post }: { post: SubstackPost }) {
   if (post.redraw === "failed") return <p className={line}>Not redrawn: {post.redrawNote}</p>;
   if (post.redraw === "drawing") return <p className={line}>Redrawing in Dualis style…</p>;
   return <p className={line}>{REDRAWS_ON ? "Dualis redraw queued" : "Dualis redraw queued, redraws are off for now"}</p>;
+}
+
+/** Where the note Claude writes for a liked picture stands (`desk/note.ts`); once written it is the note, nothing to say. */
+function NoteDraft({ post }: { post: SubstackPost }) {
+  const line = "m-0 text-sm text-kumo-subtle";
+  if (post.noteDraft === "failed") return <p className={line}>Note not written: {post.noteDraftError}</p>;
+  if (post.noteDraft === "writing") return <p className={line}>Writing the note…</p>;
+  if (post.noteDraft === "queued") return <p className={line}>{NOTES_ON ? "Note queued" : "Note queued, note writing is off for now"}</p>;
+  return null;
 }
 
 /** A post brought in without its picture: pick it here, or drop every file at once on « Upload charts » (matched by name). */
@@ -330,14 +340,30 @@ function NoteField({ post, rows }: { post: SubstackPost; rows: number }) {
   );
 }
 
+/** [x] in a card's corner (Antoine 2026-12-25): straight into the « Disliked » drawer, from review or from Notes; « Back to review » brings it back. */
+const Remove = ({ post, disabled, act }: { post: SubstackPost; disabled: boolean; act: ReturnType<typeof useAct>["act"] }) => (
+  <Button
+    variant="secondary"
+    shape="square"
+    size="sm"
+    icon={XIcon}
+    aria-label={`Remove ${post.title}`}
+    title="Remove (goes to Disliked)"
+    className="absolute top-2 right-2 z-10"
+    disabled={disabled}
+    onClick={() => act(() => judgeAction(post.id, post.version, "disliked"))}
+  />
+);
+
 /** One draft chart. Like sends it to Notes, Dislike to the « Disliked » drawer at the bottom of the page. */
 export function DraftChart({ post }: { post: SubstackPost }) {
   const { pending, error, act } = useAct();
   const judge = (v: "liked" | "disliked" | "draft") => act(() => judgeAction(post.id, post.version, v));
   return (
-    <article className={`${CARD} flex flex-col gap-3`}>
+    <article className={`${CARD} relative flex flex-col gap-3`}>
+      {post.status !== "disliked" && <Remove post={post} disabled={pending} act={act} />}
       <Picture post={post} />
-      <div className="flex flex-col gap-0.5">
+      <div className={`flex flex-col gap-0.5 ${post.picture || post.pictureName ? "" : "pr-10"}`}>
         <h2 className="m-0 text-base font-medium break-words text-kumo-strong">{post.title}</h2>
         <p className="m-0 text-sm text-kumo-subtle">{uploaded(post)}</p>
       </div>
@@ -368,10 +394,11 @@ export function NoteEditor({ post }: { post: SubstackPost }) {
   const { text, version, changed, setText, done } = useNoteEdit(post);
 
   return (
-    <article className={`${CARD} grid gap-5 ${post.picture || post.pictureName ? "md:grid-cols-[minmax(0,360px)_minmax(0,1fr)]" : ""}`}>
+    <article className={`${CARD} relative grid gap-5 ${post.picture || post.pictureName ? "md:grid-cols-[minmax(0,360px)_minmax(0,1fr)]" : ""}`}>
+      <Remove post={post} disabled={pending} act={act} />
       <Picture post={post} />
       <div className="flex min-w-0 flex-col gap-3">
-        <div className="flex flex-col gap-0.5">
+        <div className="flex flex-col gap-0.5 pr-10">
           <h2 className="m-0 text-base font-medium break-words text-kumo-strong">{post.title}</h2>
           <p className="m-0 text-sm text-kumo-subtle">{uploaded(post)}</p>
         </div>
