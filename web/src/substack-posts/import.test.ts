@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it } from "vitest";
 import type { Db } from "@/db/types";
 import { testDb } from "@/test/db";
-import { substackStill, toSend } from "./compose";
+import { substackStill, toSendOn } from "./compose";
 import { type ImportedPost, importPosts } from "./import";
 import { approvePost, confirmMoved, givePicture, judgePost, listPosts, markOut, type Person, placePosts, postFile, unschedulePost } from "./posts";
 
@@ -38,7 +38,7 @@ it("never sends a post Substack already holds, and marks it posted once its time
   await importPosts(db, [{ ...base, status: "on-substack", at: at.toISOString(), file: PNG }]);
   const [p] = await all();
   expect(p).toMatchObject({ status: "scheduled", scheduledFor: at, onSubstack: true });
-  expect(toSend(p!, new Date())).toBeNull();
+  expect(toSendOn(p!, "substack", new Date())).toBeNull();
   expect(await markOut(db)).toBe(0);
   expect(await markOut(db, new Date(at.getTime() + 1))).toBe(1);
   expect((await all())[0]).toMatchObject({ status: "posted", scheduledFor: at });
@@ -51,7 +51,7 @@ it("moves a post Substack holds on the calendar only, and keeps the time it real
   const { id } = (await all())[0]!;
   expect(await placePosts(db, thierry, [{ id, version: 1, at: later }])).toEqual({ ok: true });
   let [p] = await all();
-  expect([p!.scheduledFor, substackStill(p!), toSend(p!, new Date())]).toEqual([later, at, null]);
+  expect([p!.scheduledFor, substackStill(p!), toSendOn(p!, "substack", new Date())]).toEqual([later, at, null]);
   // Moved again: still the time Substack holds. Back at that time: both agree.
   await placePosts(db, thierry, [{ id, version: 2, at: null }]);
   expect(substackStill((await all())[0]!)).toEqual(at);
@@ -100,7 +100,7 @@ it("once a person removed it from Substack, a post taken off the calendar is the
   expect(await confirmMoved(db, thierry, id, 2)).toEqual({ ok: true });
   expect((await all())[0]).toMatchObject({ status: "scheduled", onSubstack: false, scheduledFor: null, bufferFor: null });
   await placePosts(db, thierry, [{ id, version: 3, at: later }]);
-  expect(toSend((await all())[0]!, new Date())).toBe("create");
+  expect(toSendOn((await all())[0]!, "substack", new Date())).toBe("create");
 });
 
 it("a post moved here and deleted in Substack is the button's to send at its new time", async () => {
@@ -109,8 +109,8 @@ it("a post moved here and deleted in Substack is the button's to send at its new
   const { id } = (await all())[0]!;
   // Substack still holds it: never sent twice.
   await placePosts(db, thierry, [{ id, version: 1, at: later }]);
-  expect(toSend((await all())[0]!, new Date())).toBeNull();
+  expect(toSendOn((await all())[0]!, "substack", new Date())).toBeNull();
   expect(await confirmMoved(db, thierry, id, 2, true)).toEqual({ ok: true });
   expect((await all())[0]).toMatchObject({ onSubstack: false, scheduledFor: later, bufferFor: null });
-  expect(toSend((await all())[0]!, new Date())).toBe("create");
+  expect(toSendOn((await all())[0]!, "substack", new Date())).toBe("create");
 });
